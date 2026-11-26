@@ -66,7 +66,9 @@
 #include "DCBcurrent.h"
 #include "DCBswitch.h"
 
-// Test mode flags, uncomment to enable selected test mode
+// Test mode flags, uncomment to enable selected test mode. TestMode is for host software testing
+// on a bare Arduino Due; build it with "pio run -e dueTest" instead of editing this file. Any test
+// flag adds "t" to the version and firmware file name. See MIPS_TESTMODE_PLAN.md.
 //#define TestMode
 //#define TestFilament
 //#define TestTwave

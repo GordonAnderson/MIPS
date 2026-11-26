@@ -188,7 +188,15 @@ uint32_t BrightTime = 0;
 #define HVPSinterfacev ""
 #endif
 
-const char Version[] PROGMEM = "Version 1.269" DCBswitchCodev DCBanalogv DCBcurrentv FAIMSFBvf FAIMSvf HOFAIMSvf HVPSv DMSDMSMBv HVPSinterfacev ",Oct 30,2026";
+// Test builds (TestMode, TestFilament or TestTwave, see Variants.h) append t so a host, and the
+// firmware file name, can tell test firmware from a release
+#if defined(TestMode) || defined(TestFilament) || defined(TestTwave)
+#define TestModev "t"
+#else
+#define TestModev ""
+#endif
+
+const char Version[] PROGMEM = "Version 1.269" DCBswitchCodev DCBanalogv DCBcurrentv FAIMSFBvf FAIMSvf HOFAIMSvf HVPSv DMSDMSMBv HVPSinterfacev TestModev ",Oct 30,2026";
 
 // ThreadController that will control all threads
 ThreadController control = ThreadController(); 
@@ -1203,7 +1211,7 @@ void ScanHardware(void)
   char    signature[100];
 
 #ifdef TestFilament
-  Filament_init(0);
+  Filament_init(0, 0x50);   // Simulated filament module on board A, address 0x50
 #endif
 #ifdef TestTwave
   Twave_init(0, 0x52);

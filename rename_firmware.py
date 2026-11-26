@@ -16,6 +16,20 @@ FLAGS = [
     ("HVPSinterface", "i"),
 ]
 
+# Test build flags, any one appends "t" (MIPS.cpp TestModev). Enabled either by an
+# uncommented #define in Variants.h or by -D in the build flags (env:dueTest).
+TEST_FLAGS = ("TestMode", "TestFilament", "TestTwave")
+
+
+def test_build(env, variants_content):
+    flags = " ".join(str(x) for x in env.Flatten([env.get("BUILD_FLAGS", []), env.get("CPPDEFINES", [])]))
+    for name in TEST_FLAGS:
+        if re.search(r'^\s*#define\s+' + name + r'\b', variants_content, re.M):
+            return True
+        if re.search(r'(-D\s*|\b)' + name + r'\b', flags):
+            return True
+    return False
+
 
 def rename_firmware(source, target, env):
     include_dir = env.subst("$PROJECT_INCLUDE_DIR")
@@ -44,6 +58,8 @@ def rename_firmware(source, target, env):
         for name, letter in FLAGS:
             if re.search(r'#define\s+' + name + r'\s+true\b', content):
                 suffix += letter
+        if test_build(env, content):
+            suffix += "t"
     except Exception as e:
         print(f"rename_firmware: could not read Variants.h: {e}")
 

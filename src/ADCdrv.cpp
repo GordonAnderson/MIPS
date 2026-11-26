@@ -720,6 +720,12 @@ float ReadVin(void)
   int ADCvalue;
   int i;
 
+#ifdef TestMode
+  // Test builds run on a bare Arduino Due with no MIPS power input, A8 is not connected. Report
+  // nominal main power so the boot, the power off loop and table mode behave as with power on.
+  return 24.0;
+#endif
+
   ADCvalue = 0;
   for (i = 0; i < 100; i++) ADCvalue += analogRead(62);
   ADCvalue = ADCvalue / 100;
