@@ -12,6 +12,7 @@
 #include "Hardware.h"
 #include "Variants.h"
 #include "AtomicBlock.h"
+#include "TestSim.h"
 
 extern int  encValue;
 extern bool ButtonPressed;
@@ -904,6 +905,9 @@ int ReadInput(char inputCH)
 // so the data is walked out 32 bytes at a time.
 int ReadEEPROM(void *src, uint16_t dadr, uint16_t address, uint16_t count)
 {
+#ifdef TestMode
+  return SimReadEEPROM(src, dadr, address, count);   // Simulated hardware, see TestSim.cpp
+#endif
   byte  *bval;
   int   iStat, i = 0, num;
 
@@ -956,6 +960,9 @@ int ReadEEPROM(void *src, uint16_t dadr, uint16_t address, uint16_t count)
 // count is the total number of bytes to read.
 int ReadEEPROMext(void *src, uint16_t dadr, uint16_t address, uint16_t count)
 {
+#ifdef TestMode
+  return SimReadEEPROM(src, dadr, address, count);   // Simulated hardware, see TestSim.cpp
+#endif
   byte  *bval;
   int   iStat, i = 0, num;
 
@@ -1011,6 +1018,9 @@ int ReadEEPROMext(void *src, uint16_t dadr, uint16_t address, uint16_t count)
 // Returns 0 if no errors are detected.
 int WriteEEPROM(const void *src, uint16_t dadr, uint16_t address, uint16_t count)
 {
+#ifdef TestMode
+  return SimWriteEEPROM(src, dadr, address, count);   // Simulated hardware, see TestSim.cpp
+#endif
   const byte  *bval;
   int   iStat, i = 0, num;
 
@@ -1141,6 +1151,9 @@ int WriteEEPROMext(const void *src, uint16_t dadr, uint16_t address, uint16_t co
 // from the AD7998. This rountine requires about 5mS.
 int AD7998_gaa(int8_t adr, uint16_t *vals)
 {
+#ifdef TestMode
+  for(int k=0;k<8;k++) vals[k] = 0; return 0;   // Simulated hardware, see TestSim.cpp
+#endif
     for(int i=0;i<8;i++)
     {
       AcquireTWI();
@@ -1165,6 +1178,9 @@ int AD7998_gaa(int8_t adr, uint16_t *vals)
 
 int AD7998(int8_t adr, uint16_t *vals)
 {
+#ifdef TestMode
+  for(int k=0;k<8;k++) vals[k] = 0; return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   int   i,v;
 
   for (i = 0; i < 8; i++)
@@ -1183,6 +1199,9 @@ int AD7998(int8_t adr, uint16_t *vals)
 // 4 channel ADC
 int AD7994(int8_t adr, uint16_t *vals)
 {
+#ifdef TestMode
+  for(int k=0;k<4;k++) vals[k] = 0; return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   int   i, v;
 
   for (i = 0; i < 4; i++)
@@ -1198,6 +1217,9 @@ int AD7994(int8_t adr, uint16_t *vals)
 
 int AD7994_b(int8_t adr, int8_t chan)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   unsigned int val;
   
   AcquireTWI();
@@ -1241,6 +1263,9 @@ int AD7994_b(int8_t adr, int8_t chan)
 
 int AD7994(int8_t adr, int8_t chan)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   unsigned int val;
 
   if(MIPSconfigData.TWIhardware) return(AD7994_b(adr,chan));
@@ -1278,6 +1303,9 @@ int AD7994(int8_t adr, int8_t chan)
 //   val |= (Wire.read()) & 0xFF;
 int AD7998_b (int8_t adr, int8_t chan)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   unsigned int val;
   int          i;
   
@@ -1316,6 +1344,9 @@ int AD7998_b (int8_t adr, int8_t chan)
 // Updated 8/4/24, had a logic error and could return invalid data on bus errors.
 int AD7998(int8_t adr, int8_t chan)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   unsigned int val;
 
   if(adr >= 0x48) return(ADS7828(adr, chan));
@@ -1351,6 +1382,9 @@ int AD7998(int8_t adr, int8_t chan)
 // the average value.
 int AD7998(int8_t adr, int8_t chan, int8_t num)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   int i, val = 0;
 
   for (i = 0; i < num; i++) val += AD7998(adr, chan);
@@ -1363,6 +1397,9 @@ int AD7998(int8_t adr, int8_t chan, int8_t num)
 // from another channel (the 4 channel read above does the same).
 int AD7994(int8_t adr, int8_t chan, int8_t num)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   int i, v, n = 0, val = 0;
 
   AD7994(adr, chan);
@@ -1469,6 +1506,9 @@ int AD5629write(uint8_t addr, uint32_t val)
 // Return 0 if no error else an error code is returned
 int AD5593write(uint8_t addr, uint8_t pb, uint16_t val)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   int iStat;
   
   AcquireTWI();
@@ -1488,6 +1528,9 @@ int AD5593write(uint8_t addr, uint8_t pb, uint16_t val)
 // returns -1 on any error
 int AD5593readWord(uint8_t addr, uint8_t pb)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   int iStat;
   
   AcquireTWI();
@@ -1519,6 +1562,9 @@ int AD5593readWord(uint8_t addr, uint8_t pb)
 
 int AD5593readADC(int8_t addr, int8_t chan)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
    int iStat;
    
    // Select the ADC channel number
@@ -1534,6 +1580,9 @@ int AD5593readADC(int8_t addr, int8_t chan)
 
 int AD5593readADC(int8_t addr, int8_t chan, int8_t num)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   int i,j, val = 0;
 
   for (i = 0; i < num; i++) 
@@ -1547,6 +1596,9 @@ int AD5593readADC(int8_t addr, int8_t chan, int8_t num)
 
 int AD5593writeDAC(int8_t addr, int8_t chan, int val)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
    uint16_t  d;
    // convert 16 bit DAC value into the DAC data data reg format
    d = (val>>4) | (chan << 12) | 0x8000;
@@ -1678,12 +1730,18 @@ int AD5593writeDACWire1(int8_t addr, int8_t chan, int val)
 // Return the status of the TWI transaction, 0 if no errors.
 int AD5625(int8_t adr, uint8_t chan, uint16_t val)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   AD5625(adr, chan, val, 0);
   return 0;
 }
 
 int AD5625(int8_t adr, uint8_t chan, uint16_t val,int8_t Cmd)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   int iStat;
 
   AcquireTWI();
@@ -1710,6 +1768,9 @@ int AD5625(int8_t adr, uint8_t chan, uint16_t val,int8_t Cmd)
 // AD5625
 int AD5625_EnableRef(int8_t adr)
 {
+#ifdef TestMode
+  return 0;   // Simulated hardware, see TestSim.cpp
+#endif
   int iStat;
 
   AcquireTWI();

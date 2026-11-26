@@ -2,6 +2,7 @@
 #include <Thread.h>
 #include <ThreadController.h>
 #include "Variants.h"
+#include "TestSim.h"
 #include "ClockGenerator.h"
 
 extern ThreadController control;
@@ -966,6 +967,12 @@ void RFdriver_loop_model1(void)
         Pv = PWLlookup(i+1,0,ADCvals[RFDD->RFCD[i & 1].RFpADCchan.Chan]);
         Nv = PWLlookup(i+1,1,ADCvals[RFDD->RFCD[i & 1].RFnADCchan.Chan]);
       }
+      #ifdef TestMode
+      // Simulated module, see TestSim.cpp: RF level from the drive level and frequency
+      Pv = SimRFlevel(RFDD->RFCD[i & 1].DriveLevel, RFDD->RFCD[i & 1].Freq);
+      Nv = Pv * (1.0 + SimNoise(0.005)) + fabs(SimNoise(0.5));   // 0.5% noise, small zero offset
+      Pv = Pv * (1.0 + SimNoise(0.005)) + fabs(SimNoise(0.5));
+      #endif
       // Filter with 1st order difference equation
       RFpVpps[SelectedRFBoard][i & 1] = Filter * Pv + (1 - Filter) * RFpVpps[SelectedRFBoard][i & 1];
       RFnVpps[SelectedRFBoard][i & 1] = Filter * Nv + (1 - Filter) * RFnVpps[SelectedRFBoard][i & 1];
@@ -993,6 +1000,10 @@ void RFdriver_loop_model1(void)
       // Calculate RF head power
       V = Counts2Value(ADCvals[RFDD->RFCD[i & 1].DriveVADCchan.Chan], &RFDD->RFCD[i & 1].DriveVADCchan);
       I = Counts2Value(ADCvals[RFDD->RFCD[i & 1].DriveIADCchan.Chan], &RFDD->RFCD[i & 1].DriveIADCchan);
+      #ifdef TestMode
+      V = 24.0;                                             // Simulated 24 V supply
+      I = SimRFpower(RFDD->RFCD[i & 1].DriveLevel) * (1.0 + SimNoise(0.005)) / V;
+      #endif
       // Filter with 1st order difference equation
       Powers[SelectedRFBoard][i & 1] = Filter * (V * I) + (1 - Filter) * Powers[SelectedRFBoard][i & 1];
       if (Powers[SelectedRFBoard][i & 1] < 0) Powers[SelectedRFBoard][i & 1] = 0;

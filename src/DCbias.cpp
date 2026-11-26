@@ -98,6 +98,7 @@
 #include <ThreadController.h>
 #include "DCbias.h"
 #include "Variants.h"
+#include "TestSim.h"
 #include "Hardware.h"
 #include "Table.h"
 #include "Errors.h"
@@ -1045,6 +1046,10 @@ void DCbias_loop(void)
          }
          else if(i==0) offsetV = DCbDarray[b]->DCoffset.VoltageSetpoint;
          if(SuppliesOff) offsetV = 0;
+         #ifdef TestMode
+         // Simulated module, see TestSim.cpp: the offset readback equals its setpoint
+         if(i == 0) offsetV = SuppliesOff ? 0 : DCbDarray[b]->DCoffset.VoltageSetpoint + SimNoise(0.1);
+         #endif
          //DCbiasStates[b]->Readbacks[i] = Filter * (Counts2Value(ADCvals[DCbDarray[b]->DCCD[i].DCmon.Chan],&DCbDarray[b]->DCCD[i].DCmon) + offsetV) + (1-Filter) * DCbiasStates[b]->Readbacks[i];
          // 9/7/23, increased the filtering to improve the readbacks stability
          // 10/8/23, updated this code, it caused readback failures on systems with multiple DCbias module. This code makes it dynamic, low filter
@@ -1058,6 +1063,17 @@ void DCbias_loop(void)
          }
          flt = 0.5;
          V = Counts2Value(ADCvals[DCbDarray[b]->DCCD[i].DCmon.Chan],&DCbDarray[b]->DCCD[i].DCmon) + offsetV;
+         #ifdef TestMode
+         // Simulated module: the channel readback equals its setpoint, plus the channel offset if
+         // the channel is in the offset mask, so the readback error test stays quiet
+         V = 0;
+         if(!SuppliesOff)
+         {
+           V = DCbDarray[b]->DCCD[i].VoltageSetpoint;
+           if((DCbDarray[b]->OffsetChanMsk & (1 << i)) != 0) V += DCbDarray[b]->ChannelOffset;
+         }
+         V += SimNoise(0.1);           // About 0.05% of a 250 V board
+         #endif
          if(abs(V - DCbiasStates[b]->Readbacks[i]) < 2) flt = 0.1;
          DCbiasStates[b]->Readbacks[i] = flt * V + (1-flt) * DCbiasStates[b]->Readbacks[i];
          if(abs(DCbiasStates[b]->Readbacks[i]) > MaxDCbiasVoltage) MaxDCbiasVoltage = abs(DCbiasStates[b]->Readbacks[i]);

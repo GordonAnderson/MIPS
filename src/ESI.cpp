@@ -83,6 +83,7 @@
 #include <Arduino.h>
 #include "ESI.h"
 #include "Variants.h"
+#include "TestSim.h"
 #include "Hardware.h"
 #include "Errors.h"
 
@@ -1031,6 +1032,18 @@ void ESI_loop(void)
         }
         else ReadbackI[b][1] = Filter * (Counts2Value(ADCvals[i],&ESIarray[b]->ESIchan[1].DCImon)) + (1-Filter) * ReadbackI[b][1];
       }
+      #ifdef TestMode
+      // Simulated module, see TestSim.cpp: the voltage readback follows the (ramped) setpoint of an
+      // enabled channel, 0 when disabled, and the output current is 0
+      for(int c=0;c<2;c++)
+      {
+        // Set directly, not filtered: the real readback above has already been filtered toward the
+        // simulated ADC's zero counts. The setpoint ramp keeps the change smooth.
+        ReadbackV[b][c] = (ESIarray[b]->ESIchan[c].Enable ? Setpoints[b][c] : 0) + SimNoise(0.5);
+        ReadbackI[b][c] = fabs(SimNoise(0.01));    // 0 to 10 uA (units are mA), 10x under the 0.1 mA default trip
+        if(ReadbackV[b][c] > MaxESIvoltage) MaxESIvoltage = ReadbackV[b][c];
+      }
+      #endif
       // Test the current limits and disable if limit is exceeded
       if((ESIarray[b]->Rev == 1) || (ESIarray[b]->Rev == 2) || (ESIarray[b]->Rev == 9))
       {

@@ -34,6 +34,9 @@ General commands
   DELAY             Generates a delay in milliseconds. This is used by the macro functions
                     to define delays in voltage ramp up etc.
   GCMDS             Send a list of all commands
+  TSIM              TestMode build: list the simulated modules
+  STSIMNOISE        TestMode build: readback noise scale, 0 = off, 1 = normal
+  GTSIMNOISE        TestMode build: returns the readback noise scale
   GAENA             Print the UseAnalog flag, true or false
   SAENA             Sets the UseAnalog flag, true or false
   THREADS           List all threads, there IDs, and there last runtimes

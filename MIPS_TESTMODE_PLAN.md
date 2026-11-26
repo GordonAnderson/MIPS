@@ -1,6 +1,6 @@
 # MIPS Test Mode: Status and Improvement Plan
 
-Status: first fixes done (November 26, 2026); the remaining items below are planned, not started.
+Status: first fixes and DC bias, RF driver and ESI simulation done (November 26, 2026); the remaining items below are planned.
 
 ## Purpose
 
@@ -46,39 +46,66 @@ file name, so a host and a person can tell test firmware from a release.
   detect a test build from `Variants.h` or the build flags.
 - `env:dueTest` build target added to `platformio.ini`.
 
+## Simulated modules (done November 26, 2026)
+
+A `TestMode` build simulates these modules (`src/TestSim.cpp`, `include/TestSim.h`):
+
+| Board | Address | Module | Channels |
+|---|---|---|---|
+| A | 0x50 | RF driver, model 1 (Rev 3 defaults) | RF 1-2 |
+| A | 0x52 | DC bias, 250 V | DC 1-8 |
+| A | 0x54 | ESI, Rev 1 | HV 1-2 |
+| B | 0x52 | DC bias, 250 V | DC 9-16 |
+
+`TSIM` lists them and the noise scale. How it works:
+- `ReadEEPROM`, `ReadEEPROMext` and `WriteEEPROM` (`src/Hardware.cpp`) use a RAM EEPROM image per
+  simulated module, filled with the module's defaults from `src/Variants.cpp`, so the normal
+  `ScanHardware()` code finds and initializes the modules. Module saves (`SAVEM`, front panel save)
+  write the image, so save and restore can be tested until the next reset. Any other board and
+  address answers like an empty slot.
+- The chip level ADC and DAC functions (`AD7998`, `AD7994`, `AD5593*`, `AD5625*`) return at once
+  with zero counts, so nothing waits on missing hardware and no TWI errors are counted.
+- Each module's readback code has a `TestMode` block that replaces the ADC values:
+  - DC bias (`src/DCbias.cpp`): channel readback = setpoint, plus the channel offset for channels
+    in the offset mask; offset readback = offset setpoint; 0 with the supply off. The readback
+    trip test stays quiet.
+  - ESI (`src/ESI.cpp`): voltage readback = the ramped setpoint of an enabled channel, 0 when
+    disabled; current 0.
+  - RF driver (`src/RFdriver.cpp`): level = drive x 12 Vp-p per % at a 1.1 MHz resonance with an
+    80 kHz bandwidth (`SimRFlevel`), so manual mode reports a level, auto mode converges and
+    auto-tune finds the peak; power = drive^2 / 250 W (10 W at 50 %).
+- Readback noise (`SimNoise`), uniform random, scaled by `STSIMNOISE,<scale>` (0 = off, exact
+  readbacks; 1 = normal, the default; `GTSIMNOISE` returns it): DC bias channels and offset
+  +/-0.1 V; ESI voltage +/-0.5 V, ESI current 0 to 0.01 mA (10x under the 0.1 mA default trip);
+  RF level +/-0.5 % plus up to 0.5 Vp-p at zero drive, RF+ and RF- independent; RF power +/-0.5 %.
+  The noise stays far inside the DC bias readback trip and the ESI current trip.
+- Release builds contain none of this: every hook is inside `#ifdef TestMode` (checked, the
+  `dueUSB` firmware has no simulation symbols or `TSIM` command).
+
+Tested on a bare Due, November 26, 2026:
+- `ABOUT` lists the four modules; `GCHAN` reports 16 DC bias, 2 RF and 2 ESI channels.
+- DC bias: `SDCPWR,ON`; `SDCB`/`GDCBV` readbacks match on both boards; `SDCBOF`; profile with an
+  offset (`SDCBPROOFF`, `ADCBPRO`) sets the offset on both boards; `TDCBPRO` toggling; `SAVEM,DCB`
+  then `RESTOREM,DCB` restores the saved setpoint; supply stays on, no trips, `TWIERROR` 0.
+- ESI: `SHV`, `SHVENA`, `GHVV` follows the ramp to 1000 and -1500 V, `SHVDIS` gives 0 V and OFF.
+- RF driver: 30 % at 1 MHz reads about 134 Vp-p and 3.6 W; `SRFMODE,AUTO` with `SRFVLT,200`
+  settles at 200 Vp-p (about 45 % drive); `TUNERFCH` from 1 MHz settles at 1.11 MHz.
+
 ## Remaining work
 
-### 1. Simulated modules (main item)
+### 1. More simulated modules and a selectable set
 
-On a bare Due no module EEPROM is found at power up, so most module commands are never added and
-the host software sees no DC bias, RF driver, ESI, ARB, RF QUAD, FAIMS or HVPS hardware. Only
-filament and Twave can be simulated today, each with its own special case code.
-
-Plan:
-- **Central fake hardware layer, `TestMode` only.** Instead of test code in every module, intercept
-  the low level device access in `src/Hardware.cpp` and `src/TWIext.cpp`:
-  - EEPROM reads (`ReadEEPROM`, `ReadEEPROMext`) return the default settings structure of the
-    simulated module type at that board and address (the `BoardVariants[]` defaults in
-    `src/Variants.cpp`), so the normal `ScanHardware()` path finds and initializes the module.
-  - DAC writes (`AD5668`, `AD5625`, `AD5593writeDAC`, ...) store the counts per board, address and
-    channel.
-  - ADC reads (`AD7998`, `AD7994`, `AD5593readADC`, ...) return the value written to the matching
-    DAC channel, scaled by the module's calibration, so readbacks track setpoints (a loopback
-    model). Modules with readbacks that do not map one to one onto a DAC (RF level, power, ESI
-    current) need a small per module model.
-  - TWI module command interfaces (ARB, RF QUAD, FAIMSfb, DCB switch and others that talk to their
-    own processor over TWI) need a stub that ACKs writes and returns stored values for reads.
-- **Choosing the simulated modules.** A saved test configuration, for example a host command
-  `STESTMODS,<list>` stored in `MIPSconfigData` or a file on the SD card if present, read by
-  `ScanHardware()`. Default set: 2 DC bias boards (16 channels), 1 RF driver (2 channels),
-  1 ESI module.
-- **Trip logic.** With readbacks tracking setpoints the DC bias and ESI readback trips should stay
-  quiet; add a test command to inject a readback error so the host's trip handling can be tested.
-- **Order:** DC bias and RF driver first (most used by the host software), then ESI, Twave and ARB,
-  then RF QUAD (including QSCAN with a synthetic spectrum), FAIMS, HVPS and filament (replacing the
-  `TestFilament` special case).
-- Risk: medium, but contained to `TestMode` builds. The fake layer must not be compiled into
-  release builds; keep every hook inside `#ifdef TestMode`.
+Done for DC bias, RF driver and ESI (above). Still to do, using the same pattern (EEPROM image in
+`simModules[]`, a `TestMode` readback block in the module):
+- **Selectable set.** A host command, for example `STESTMODS,<list>`, saved in `MIPSconfigData`
+  (or a file on the SD card if present) and read by `ScanHardware()`, instead of the fixed table.
+- **Readback error injection.** A test command that offsets a chosen readback, so the host's trip
+  and alarm handling (DC bias supply trip, ESI current trip) can be tested.
+- **More modules, in order:** Twave and ARB; RF QUAD (including `QSCAN` with a synthetic spectrum);
+  FAIMS, HVPS and filament (replacing the `TestFilament` special case). Modules that talk to their
+  own processor over TWI (ARB, RF QUAD, FAIMSfb, DCB switch, model 2 RF driver) also need a stub
+  for their TWI command interface that ACKs writes and returns stored values.
+- Risk: low to medium, contained to `TestMode` builds; keep every hook inside `#ifdef TestMode`.
 
 ### 2. Second watchdog
 

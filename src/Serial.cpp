@@ -30,6 +30,7 @@
 #include "WiFi.h"
 #include "ethernet.h"
 #include "ARB.h"
+#include "TestSim.h"
 #include "ADCdrv.h"
 #include "TWIext.h"
 #include <ThreadController.h>
@@ -130,6 +131,11 @@ const Commands  CmdArray[] = 	{
   {"DELAY", CMDfunction, 1, (char *)DelayCommand},       // Generates a delay in milliseconds. This is used by the macro functions
                                                          // to define delays in voltage ramp up etc.
   {"GCMDS", CMDfunction, 0, (char *)GetCommands},	       // Send a list of all commands
+#ifdef TestMode
+  {"TSIM", CMDfunction, 0, (char *)ReportSimModules},     // TestMode build: list the simulated modules
+  {"STSIMNOISE", CMDfloat, 1, (char *)&SimNoiseScale},    // TestMode build: readback noise scale, 0 = off, 1 = normal
+  {"GTSIMNOISE", CMDfloat, 0, (char *)&SimNoiseScale},    // TestMode build: returns the readback noise scale
+#endif
   {"GAENA", CMDbool, 0, (char *)&MIPSconfigData.UseAnalog}, // Print the UseAnalog flag, true or false
   {"SAENA", CMDbool, 1, (char *)&MIPSconfigData.UseAnalog}, // Sets the UseAnalog flag, true or false
   {"THREADS", CMDfunction, 0, (char *)ListThreads},         // List all threads, there IDs, and there last runtimes
