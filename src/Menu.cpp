@@ -28,8 +28,8 @@ bool PopupDismissed = true;
 
 void CalculatePositionVariables(Window *wn)
 {
-  x = wn->Xorgin + 4;  // Adjust for border
-  y = wn->Yorgin + 4;
+  x = wn->Xorgin + DisplayXoffset() + 4;  // Adjust for border
+  y = wn->Yorgin + DisplayYoffset() + 4;
   w = wn->Width - 8;
   h = wn->Height - 8;
   // Adjust the option size area if a title is present
@@ -256,8 +256,8 @@ void SetWindowTextPos(Window *w, uint8_t X, uint8_t Y)
 
 void DisplayWindow(Window *wn)
 {
-  uint16_t x = wn->Xorgin;
-  uint16_t y = wn->Yorgin;
+  uint16_t x = wn->Xorgin + DisplayXoffset();
+  uint16_t y = wn->Yorgin + DisplayYoffset();
   uint16_t w = wn->Width;
   uint16_t h = wn->Height;
 
@@ -279,6 +279,64 @@ void DisplayWindow(Window *wn)
     tft.drawRect(x, y, w, h, wn->Fcolor);
     if (wn->Border == B_DOUBLE) tft.drawRect(x + 2, y + 2, w - 4, h - 4, wn->Fcolor);
   }
+}
+
+// The display offset, limited to 0 to DSPOFFMAX
+int DisplayXoffset(void)
+{
+  int v = MIPSconfigData.DisplayXoff;
+  return (v < 0) ? 0 : ((v > DSPOFFMAX) ? DSPOFFMAX : v);
+}
+
+int DisplayYoffset(void)
+{
+  int v = MIPSconfigData.DisplayYoff;
+  return (v < 0) ? 0 : ((v > DSPOFFMAX) ? DSPOFFMAX : v);
+}
+
+// println that starts every line at the X offset. The GFX library returns each new line to x = 0, so
+// each line of s (split at '\n') is positioned before it is printed.
+void OffsetPrintln(const char *s)
+{
+  while (true)
+  {
+    tft.setCursor(DisplayXoffset(), tft.getCursorY());
+    const char *nl = strchr(s, '\n');
+    if (nl == NULL)
+    {
+      tft.println(s);
+      return;
+    }
+    while (s < nl) tft.print(*s++);
+    tft.println();
+    s++;
+  }
+}
+
+// SDSPXY,x,y sets the display offset in pixels, 0 to DSPOFFMAX each, and redraws the current menu or
+// dialog. Saved with SAVE.
+void SetDisplayOffset(int x, int y)
+{
+  if ((x < 0) || (x > DSPOFFMAX) || (y < 0) || (y > DSPOFFMAX)) BADARG;
+  MIPSconfigData.DisplayXoff = x;
+  MIPSconfigData.DisplayYoff = y;
+  if ((ActiveMenu != NULL) || (ActiveDialog != NULL))
+  {
+    tft.fillScreen(ILI9340_BLACK);
+    if (ActiveMenu != NULL) MenuDisplay(ActiveMenu);
+    if (ActiveDialog != NULL) DialogBoxDisplay(ActiveDialog);
+  }
+  SendACK;
+}
+
+// GDSPXY returns the display offset as x,y
+void GetDisplayOffset(void)
+{
+  SendACKonly;
+  if (SerialMute) return;
+  serial->print(DisplayXoffset());
+  serial->print(",");
+  serial->println(DisplayYoffset());
 }
 
 // This function draws the box for the selection menu and clears

@@ -1568,6 +1568,16 @@
 //          panel entry, RAM only (Save settings or SAVEM,FIL keeps it). It could only be set on the front panel.
 //     12.) Filament page 1 Voltage entry was editable in IVctrl until Mode was toggled: the lock was only set by
 //          FmodeChange. SelectFilamentChannel (power up, restore, channel select) now sets it from the mode.
+//     13.) Display offset. New SDSPXY,x,y and GDSPXY set and read a display offset in pixels, 0 to 20 each, that
+//          moves every menu and dialog, the popup message, the startup message and the "MIPS power is off" screen
+//          right and down (all windows are 300 x 220 on the 320 x 240 screen, so up to 20 pixels fits). The boot
+//          image stays at 0,0, and the "Initializing" lines before the configuration loads are not moved. Saved
+//          with SAVE in the two reserved bytes of the MIPS configuration, which were always saved as 0, so older
+//          saved configurations load as 0,0 and the configuration size is unchanged.
+//     14.) MIPS configuration save and restore: SAVEparms now sets Size before the FLASH write (after loading an
+//          older, smaller configuration the FLASH copy kept the old size and would hide new fields), and
+//          LOADparms never copies more than the configuration holds (one saved by newer, larger firmware
+//          overflowed it).
 //
 //  Next version
 //      3.) Added Command string function (not yet implemented)

@@ -142,7 +142,9 @@ typedef struct
   bool     EnetUseTWI;        // If true the ethernet interface uses the TWI (wire1) interface
   char     InterlockIn;       // Interlock digital input
   char     InterlockOut;      // Interlock digital output
-  char     reserved[2];
+  int8_t   DisplayXoff;       // Display offset in pixels, X (right) and Y (down), 0 to DSPOFFMAX, set with
+  int8_t   DisplayYoff;       // SDSPXY. These were reserved[2], always saved as 0, so older saved configs
+                              // load with no offset and the struct size is unchanged.
   bool     UseBRDSEL;         // True if board select line is used, this is the default case
   int8_t   DIinvert;          // This 8 bit mask is xored with the digital inputs. This allows inverting
                               // selected bits.

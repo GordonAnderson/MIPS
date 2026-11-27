@@ -79,6 +79,14 @@ void DisplaySelected(Menu *m, bool HighLight);
 void MenuOptions(Menu *m);
 void SetWindowTextPos(Window *w, uint8_t X, uint8_t Y);
 void DisplayWindow(Window *wn);
+// Display offset (SDSPXY / GDSPXY). Every menu and dialog window is 300 x 220 at the origin on the 320 x 240
+// screen, so the whole display can move right and down by up to DSPOFFMAX pixels without clipping.
+#define DSPOFFMAX   20
+int  DisplayXoffset(void);
+int  DisplayYoffset(void);
+void OffsetPrintln(const char *s);
+void SetDisplayOffset(int x, int y);
+void GetDisplayOffset(void);
 void MenuDisplay(Menu *m);
 void DisplayMessage(const char *message);
 void DismissMessage(void);

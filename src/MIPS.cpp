@@ -782,29 +782,30 @@ void Signon(void)
 #endif
   delay(100); // bounce delay
   //
+  // The display offset (SDSPXY) applies: OffsetPrintln starts every line at the X offset
   tft.fillScreen(ILI9340_BLACK);
-  tft.setCursor(0, 0);
+  tft.setCursor(DisplayXoffset(), DisplayYoffset());
   tft.setTextColor(ILI9340_YELLOW, ILI9340_BLACK); tft.setTextSize(8);
-  tft.println("MIPS");
+  OffsetPrintln("MIPS");
   tft.setTextSize(1);
-  tft.println("  Modular");
-  tft.println("  Intelligent");
-  tft.println("  Power");
-  tft.println("  Sources\n");
-  tft.println(Version);
-  tft.println("GAA Custom Electronics, LLC\n\n");
+  OffsetPrintln("  Modular");
+  OffsetPrintln("  Intelligent");
+  OffsetPrintln("  Power");
+  OffsetPrintln("  Sources\n");
+  OffsetPrintln(Version);
+  OffsetPrintln("GAA Custom Electronics, LLC\n\n");
   tft.setTextSize(2);
   tft.setTextColor(ILI9340_GREEN, ILI9340_BLACK);
-  tft.println("\nSystem initialized!");
+  OffsetPrintln("\nSystem initialized!");
   if (MIPSconfigData.StartupHold)
   {
-    tft.println("\nPress knob to load");
-    tft.println("parameters and startup.");
+    OffsetPrintln("\nPress knob to load");
+    OffsetPrintln("parameters and startup.");
   }
   else
   {
-    tft.println("\nPress knob to startup");
-    if (PBwasPressed) tft.println("using default parameters.");
+    OffsetPrintln("\nPress knob to startup");
+    if (PBwasPressed) OffsetPrintln("using default parameters.");
   }
   ButtonPressed = false;
   int i = 0;
@@ -1165,13 +1166,13 @@ void MIPSsystemLoop(void)
     tft.setRotation(1);
     if (strlen(MIPSconfigData.BootImage) <= 0)
     {
-      tft.setCursor(0, 0);
+      tft.setCursor(DisplayXoffset(), DisplayYoffset());
       tft.setTextColor(ILI9340_WHITE, ILI9340_BLACK);
       tft.setTextSize(2);
-      tft.println("");
-      tft.println("MIPS power is off!");
-      tft.println("USB powering controller!");
-      tft.println("Apply power to operate...");
+      OffsetPrintln("");
+      OffsetPrintln("MIPS power is off!");
+      OffsetPrintln("USB powering controller!");
+      OffsetPrintln("Apply power to operate...");
     }
     // Dim the display, we could be like this for a long time!
     if (MIPSconfigData.EnetUseTWI) analogWrite(BACKLIGHT, 0);
@@ -1597,6 +1598,9 @@ int SAVEparms(const char *filename)
 
   MIPSconfigData.DisableDisplay = DisableDisplay;
   MIPSconfigData.signature = 0xA55AE99E;
+  // Before the FLASH write too: after loading an older, smaller config Size holds the old size, and the
+  // FLASH copy would then hide any fields added since
+  MIPSconfigData.Size = sizeof(MIPSconfigStruct);
   {
     AtomicBlock< Atomic_RestoreState > a_Block;
     // Save to FLASH as well in case SD card fails or is not present
@@ -1659,7 +1663,7 @@ bool LOADparms(const char *filename)
     // Copy to MIPS config struct
     if ((unsigned int)MCS.signature == 0xA55AE99E)
     {
-      memcpy(&MIPSconfigData, &MCS, MCS.Size);
+      memcpy(&MIPSconfigData, &MCS, ((MCS.Size > 0) && (MCS.Size <= (int)sizeof(MIPSconfigStruct))) ? MCS.Size : sizeof(MIPSconfigStruct));   // A config saved by newer firmware can be larger
       DisableDisplay = MIPSconfigData.DisableDisplay;
       return true;
     }
@@ -1674,7 +1678,7 @@ bool LOADparms(const char *filename)
   // Check signature, if correct then update
   if ((unsigned int)MCS.signature == 0xA55AE99E)
   {
-    memcpy(&MIPSconfigData, &MCS, MCS.Size);
+    memcpy(&MIPSconfigData, &MCS, ((MCS.Size > 0) && (MCS.Size <= (int)sizeof(MIPSconfigStruct))) ? MCS.Size : sizeof(MIPSconfigStruct));   // A config saved by newer firmware can be larger
     DisableDisplay = MIPSconfigData.DisableDisplay;
     return true;
   }

@@ -151,6 +151,10 @@ const Commands  CmdArray[] = 	{
   {"LEDOVRD", CMDbool, 1, (char *)&LEDoverride},               // Override the LED operation is true, always false on startup
   {"LED",  CMDint, 1, (char *)&LEDstate},                      // Define the LEDs state you are looking for.
   {"DSPOFF", CMDbool, 1, (char *)&DisableDisplay},             // Turns the display off if TRUE, on if FALSE
+  {"SDSPXY", CMDfunction, 2, (char *)SetDisplayOffset},        // Set the display offset in pixels, x,y, 0 to 20 each. Moves
+                                                               // the menus, dialogs and startup message right and down.
+                                                               // Saved with SAVE, default 0,0
+  {"GDSPXY", CMDfunction, 0, (char *)GetDisplayOffset},        // Returns the display offset, x,y
   {"STRTDLY", CMDint, 1, (char *)&MIPSconfigData.StartupDelay},// Startup delay in seconds
   {"CHKIMAGE",  CMDfunctionStr, 1, (char *)CheckImage},        // Reports the image file status
   {"LOADIMAGE",  CMDfunctionStr, 1, (char *)LoadImage},        // Loads an image file to the display

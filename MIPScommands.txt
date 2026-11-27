@@ -52,6 +52,10 @@ General commands
   LEDOVRD           Override the LED operation is true, always false on startup
   LED               Define the LEDs state you are looking for.
   DSPOFF            Turns the display off if TRUE, on if FALSE
+  SDSPXY            Set the display offset in pixels, x,y, 0 to 20 each. Moves
+                    the menus, dialogs and startup message right and down.
+                    Saved with SAVE, default 0,0
+  GDSPXY            Returns the display offset, x,y
   STRTDLY           Startup delay in seconds
   CHKIMAGE          Reports the image file status
   LOADIMAGE         Loads an image file to the display
