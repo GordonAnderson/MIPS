@@ -1011,6 +1011,15 @@ void setup()
   // remove the wait, the controller resets and reads the card normally once main power arrives.
   // Not done yet: with PowerOffBlankDisplay true the SD card config data may still be needed by
   // the host software while on USB power, so the final plan for the SD card is still open.
+#ifdef TestMode
+  // A bare Due usually has no SD card: try once and skip the message pause, about 3 s off the
+  // boot, so a GAACE Gateway (or host) sees the test MIPS answer sooner.
+  if (!SD.begin(_sdcs))
+  {
+    tft.println("SD disk failed to initalize!");
+    SDcardPresent = false;
+  }
+#else
   SD.begin(_sdcs);
   WDT_Restart(WDT);
   delay(100);
@@ -1020,6 +1029,7 @@ void setup()
     delay(1000);
     SDcardPresent = false;
   }
+#endif
   else
   {
     SDcardPresent = true;
