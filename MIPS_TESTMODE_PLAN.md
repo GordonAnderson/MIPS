@@ -91,6 +91,55 @@ Tested on a bare Due, November 26, 2026:
 - RF driver: 30 % at 1 MHz reads about 134 Vp-p and 3.6 W; `SRFMODE,AUTO` with `SRFVLT,200`
   settles at 200 Vp-p (about 45 % drive); `TUNERFCH` from 1 MHz settles at 1.11 MHz.
 
+## Simulated digital input for RPT (added December 1, 2026)
+
+A test build can drive one digital input, Q to X, with a square wave, processed exactly as a real
+pin change (`DIOsimEdge` in `src/DIO.cpp`, made by `SimDItask` in `src/TestSim.cpp`, called from the
+main loop in `ProcessSerial`). So `RPT,R,CHANGE` produces `DIC,R,CHANGED,<millis>` reports as on
+hardware, two per period (one per period for `RISING` or `FALLING`); `MDIO` monitoring with the `RDIO` change flag,
+the report hold off and `MIRROR` work the same way, and `GDIO,R` returns the simulated level.
+
+| Command | Effect |
+|---|---|
+| `SRPTF,<Hz>` | Simulates the input most recently enabled with `RPT` at Hz (0.01 to 500); 0 stops. NAK if no `RPT` is set (`RPT,<in>,OFF` clears it) |
+| `GRPTF` | Returns the RPT input's simulated frequency, 0 when it is not simulated |
+| `STSIMDI,<input>,<Hz>` | Same for a named input, Q to X; `NA` or 0 Hz stops |
+| `GTSIMDI` | Returns `input,Hz,jitter mS` (`NA,...` when off) |
+| `STSIMDIJIT,<mS>` | Edge timing noise, +/- mS, default 1; multiplied by the `STSIMNOISE` scale |
+| `GTSIMDIJIT` | Returns the edge timing noise |
+
+The frequency is that of the simulated input signal: with `CHANGE` there are two reports per period,
+with `RISING` or `FALLING` one.
+
+Timing: the edges follow a fixed schedule, so the average rate is exact and does not drift; each edge
+is moved at random by up to +/- the jitter (limited to 45% of a half period so the edges stay in
+order); `STSIMNOISE,0` removes this added jitter. The edges are made in the main loop and the report is
+sent and time stamped there, as on hardware (the input interrupt only flags the change), so the reports
+also carry the real main loop latency. If the loop is held up for more than a half period, the
+schedule restarts from then and the edges in between are lost (on hardware several changes during a
+hold up also become one report). While an input is simulated its (floating) pin is ignored. `TSIM`
+shows the setting.
+
+Main loop latency in test builds. The first version lost about 9% of the reports at 200 Hz: the RF
+driver thread took up to 18 mS every 100 mS, about 3 mS for its Rev 3 level conversion (`pow()` in
+double precision, then discarded, the simulated level replaces it) and up to 15 mS refreshing the front
+panel RF driver page (a bare Due has no display, but the values were still formatted and written
+over SPI). Test builds now skip that conversion, start with the display disabled (`DSPOFF,FALSE`
+enables it) and skip the front panel value refresh while it is disabled (`RefreshAllDialogEntries`;
+the page is redrawn in full when the display is enabled). Every thread now takes 1 mS or less.
+
+Tested on a bare Due, December 1, 2026, all simulated modules running (intervals between `DIC` time
+stamps, 1 mS resolution):
+- `RPT,R,CHANGE`, `SRPTF,200`, no jitter: 399.8 reports/s (400 expected), 2 to 3 mS, none over 5 mS.
+- `RPT,R,RISING`, `SRPTF,200`: 200.0/s, 5 mS each.
+- `SRPTF,200`, `CHANGE`, jitter 1 mS: 400.2/s, mean 2.50 mS, 0 to 5 mS.
+- 10 Hz: 20/s at 50 mS (jitter 0), 46 to 54 mS with jitter 2 mS; `RISING` 10 Hz: 10.0/s.
+- `GDIO,R` follows the level; `SRPTF,0` and `STSIMDI,NA,0` stop the reports; `SRPTF` with no `RPT` set
+  (or after `RPT,R,OFF`), `STSIMDI,A,10` and `STSIMDI,R,1000` are refused.
+
+Example: `RPT,R,CHANGE`, `SRPTF,100`, `STSIMDIJIT,2`: about 200 `DIC,R,CHANGED` reports a second, each
+up to 2 mS early or late. `SRPTF,0` stops it.
+
 ## Remaining work
 
 ### 1. More simulated modules and a selectable set

@@ -934,6 +934,9 @@ void RFdriver_loop_model1(void)
     if(iStat != 0) continue;
     if ((DIh[SelectedRFBoard][i & 1]->test(RFDDarray[SelectedRFBoard]->RFgateTrig[i & 1])) || RFgatingOff)
     {
+      #ifndef TestMode
+      // TestMode replaces Pv and Nv with the simulated level below, so the conversion is skipped there: the
+      // Rev 3 one costs about 3 mS (pow() in double precision), which held up the main loop.
       if(RFDD->Rev == 3)
       {
          // Convert to engineering units for the Linear tech level sensors, 5th order correction.
@@ -967,6 +970,7 @@ void RFdriver_loop_model1(void)
         Pv = PWLlookup(i+1,0,ADCvals[RFDD->RFCD[i & 1].RFpADCchan.Chan]);
         Nv = PWLlookup(i+1,1,ADCvals[RFDD->RFCD[i & 1].RFnADCchan.Chan]);
       }
+      #endif
       #ifdef TestMode
       // Simulated module, see TestSim.cpp: RF level from the drive level and frequency
       Pv = SimRFlevel(RFDD->RFCD[i & 1].DriveLevel, RFDD->RFCD[i & 1].Freq);

@@ -391,6 +391,13 @@ void RefreshAllDialogEntries(DialogBox *d)
 {
   DialogTypes Type;
 
+#ifdef TestMode
+  // A bare Due has no display: with the display disabled skip the refresh, whose number formatting alone
+  // took about 4 mS a pass on the RF driver page and held up the main loop. The page is redrawn in full
+  // when the display is enabled again (MIPSsystemLoop).
+  if (DisableDisplay) return;
+#endif
+
   while (1)
   {
     if (d->Entry[d->LastUpdated].Name == NULL)

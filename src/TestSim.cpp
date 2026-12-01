@@ -26,6 +26,8 @@
 #include <math.h>
 #include "Hardware.h"
 #include "Serial.h"
+#include "Errors.h"
+#include "DIO.h"
 #include <Arduino.h>
 
 #define SIM_EEPROM_SIZE 512
@@ -128,6 +130,109 @@ float SimNoise(float amplitude)
   return amplitude * SimNoiseScale * ((float)random(-10000, 10001) / 10000.0);
 }
 
+// Simulated digital input. One input at a time carries a square wave of SimDIfreq Hz. The edges follow a
+// fixed schedule (no drift), each shifted at random by up to +/- SimDIjitter mS times SimNoiseScale, and they
+// are made from the main loop, so the DIC report also carries the real main loop latency, as on hardware.
+#define SIM_DI_MAXFREQ  500.0
+
+static int      simDIch    = -1;       // 0 = Q ... 7 = X, -1 = off
+static float    simDIfreq  = 0;        // Hz
+static int      simDIlevel = 0;
+static uint32_t simDIhalf  = 0;        // Half period, uS
+static uint32_t simDIbase  = 0;        // Nominal time of the next edge, uS
+static uint32_t simDInext  = 0;        // Next edge time with jitter, uS
+float           SimDIjitter = 1.0;     // mS, STSIMDIJIT
+
+static uint32_t simDIedgeTime(uint32_t base)
+{
+  float j = SimDIjitter * 1000.0;
+  if (j > 0.45 * simDIhalf) j = 0.45 * simDIhalf;   // Keep the edges in order
+  return base + (int32_t)SimNoise(j);
+}
+
+void SimDItask(void)
+{
+  if (simDIch < 0) return;
+  uint32_t now = micros();
+  if ((int32_t)(now - simDInext) < 0) return;
+  simDIlevel ^= 1;
+  DIOsimEdge(simDIch, simDIlevel);
+  simDIbase += simDIhalf;
+  // If the main loop was held up for more than a half period, restart the schedule from now
+  if ((int32_t)(now - simDIbase) > 0) simDIbase = now + simDIhalf;
+  simDInext = simDIedgeTime(simDIbase);
+}
+
+bool SimDIactive(int i) { return (simDIch >= 0) && (i == simDIch); }
+
+int  SimDIlevel(int i)  { return SimDIactive(i) ? simDIlevel : 0; }
+
+// Starts (hz > 0) or stops (hz = 0) the simulated input ch, 0 = Q ... 7 = X. False if hz is out of range.
+static bool simDIstart(int ch, float hz)
+{
+  if (hz == 0)
+  {
+    simDIch = -1;
+    simDIfreq = 0;
+    return true;
+  }
+  if ((ch < 0) || (ch > 7) || (hz < 0.01) || (hz > SIM_DI_MAXFREQ)) return false;
+  simDIch    = ch;
+  simDIfreq  = hz;
+  simDIhalf  = (uint32_t)(500000.0 / hz);
+  simDIlevel = 0;
+  simDIbase  = micros() + simDIhalf;
+  simDInext  = simDIedgeTime(simDIbase);
+  return true;
+}
+
+void SetSimDI(char *input, char *freq)
+{
+  String f = freq;
+  float  hz = f.toFloat();
+
+  if (strcmp(input, "NA") == 0) hz = 0;
+  else if ((input[0] < 'Q') || (input[0] > 'X') || (input[1] != 0)) BADARG;
+  if (!simDIstart(input[0] - 'Q', hz)) BADARG;
+  SendACK;
+}
+
+// SRPTF,Hz: simulates the input most recently enabled with RPT at Hz, 0 stops. NAKs if no RPT is active.
+void SetSimRPTfreq(char *freq)
+{
+  String f = freq;
+  float  hz = f.toFloat();
+
+  if (hz == 0)
+  {
+    simDIstart(-1, 0);
+    SendACK;
+    return;
+  }
+  if (SimRPTinput < 0) BADARG;
+  if (!simDIstart(SimRPTinput, hz)) BADARG;
+  SendACK;
+}
+
+// GRPTF: the simulated frequency of the RPT input, 0 if it is not being simulated
+void GetSimRPTfreq(void)
+{
+  SendACKonly;
+  if (SerialMute) return;
+  serial->println(((SimRPTinput >= 0) && (simDIch == SimRPTinput)) ? simDIfreq : 0.0);
+}
+
+void GetSimDI(void)
+{
+  SendACKonly;
+  if (SerialMute) return;
+  serial->print(simDIch < 0 ? "NA" : String((char)('Q' + simDIch)));
+  serial->print(",");
+  serial->print(simDIfreq);
+  serial->print(",");
+  serial->println(SimDIjitter);
+}
+
 void ReportSimModules(void)
 {
   SendACKonly;
@@ -140,6 +245,13 @@ void ReportSimModules(void)
     serial->println(simModules[i].name);
   }
   serial->print("Readback noise scale (STSIMNOISE): "); serial->println(SimNoiseScale);
+  serial->print("Simulated input (STSIMDI, STSIMDIJIT): ");
+  if (simDIch < 0) serial->println("none");
+  else
+  {
+    serial->print((char)('Q' + simDIch)); serial->print(", "); serial->print(simDIfreq);
+    serial->print(" Hz, jitter +/- "); serial->print(SimDIjitter); serial->println(" mS");
+  }
 }
 
 #endif

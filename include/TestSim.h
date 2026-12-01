@@ -22,6 +22,20 @@ float SimRFpower(float drive);
 extern float SimNoiseScale;
 float SimNoise(float amplitude);
 
+// Simulated digital input: a square wave on one input, Q to X, processed as if the input pin changed
+// (RPT / DIC reports, the change flag, mirroring). Edge times are periodic with a random shift of up to
+// +/- SimDIjitter mS, times SimNoiseScale.
+extern float SimDIjitter;
+void SimDItask(void);                        // Called from the main loop, makes the scheduled edges
+bool SimDIactive(int i);                     // True if input i (0 = Q ... 7 = X) is simulated
+int  SimDIlevel(int i);                      // The simulated level of input i
+void SetSimDI(char *input, char *freq);      // STSIMDI,input,Hz (NA or 0 Hz stops)
+void GetSimDI(void);                         // GTSIMDI, returns input,Hz,jitter mS
+// The input most recently enabled with RPT (0 = Q ... 7 = X), -1 if none. Set in DIOreportMonitor.
+extern int SimRPTinput;
+void SetSimRPTfreq(char *freq);              // SRPTF,Hz: simulate the RPT input at Hz, 0 stops
+void GetSimRPTfreq(void);                    // GRPTF, returns the RPT input's simulated Hz
+
 // TSIM command: lists the simulated modules
 void ReportSimModules(void);
 #endif

@@ -1578,6 +1578,16 @@
 //          older, smaller configuration the FLASH copy kept the old size and would hide new fields), and
 //          LOADparms never copies more than the configuration holds (one saved by newer, larger firmware
 //          overflowed it).
+//     15.) TestMode builds: simulated digital input for RPT. STSIMDI,input,Hz drives one input (Q to X) with a
+//          square wave, 0.01 to 500 Hz, processed like a real pin change, so RPT,R,CHANGE sends DIC reports;
+//          GDIO returns the simulated level. STSIMDIJIT,mS sets random edge timing noise (default 1 mS, times
+//          the STSIMNOISE scale). GTSIMDI / GTSIMDIJIT read them back, TSIM lists them. Reports also carry the real
+//          main loop latency, as on hardware. SRPTF,Hz / GRPTF do the same for the input most recently
+//          enabled with RPT. To reach 200 Hz without losing reports, test builds skip the RF driver Rev 3 level
+//          conversion (about 3 mS, replaced by the simulated level), start with the display disabled and skip
+//          the front panel value refresh while it is disabled (up to 15 mS a pass on the RF driver page): the
+//          RF driver thread went from up to 18 mS to under 1 mS. Tested on a bare Due: 200 Hz CHANGE gave 399.8
+//          reports/s of 400. Release builds are unchanged (all inside TestMode). See MIPS_TESTMODE_PLAN.md.
 //
 //  Next version
 //      3.) Added Command string function (not yet implemented)

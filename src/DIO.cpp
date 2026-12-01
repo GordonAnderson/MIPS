@@ -21,6 +21,7 @@
 #include "Menu.h"
 #include "Dialog.h"
 #include "Variants.h"
+#include "TestSim.h"
 #include "AtomicBlock.h"
 #include <Thread.h>
 #include <ThreadController.h>
@@ -200,6 +201,13 @@ void GDIO_Serial(char *CH)
     {
       // Here if this is a digital input channel. Read the input and respond
       DIbits = DigitalIn();
+#ifdef TestMode
+      if (SimDIactive(CH[0] - 'Q'))
+      {
+        if (SimDIlevel(CH[0] - 'Q')) DIbits |= (1 << (CH[0] - 'Q'));
+        else DIbits &= ~(1 << (CH[0] - 'Q'));
+      }
+#endif
       if (((1 << (CH[0] - 'Q')) & DIbits) != 0) {
         if (!SerialMute) serial->println("1");
       }
@@ -562,6 +570,9 @@ void DIOopsISR(void)
   {
 //    if((dioops[i].Report) || (dioops[i].Mirror))
     {
+#ifdef TestMode
+      if (SimDIactive(i)) continue;   // A simulated input ignores its (floating) pin
+#endif
       j = digitalRead(dioops[i].DI);
       if(j != dioops[i].LastLevel)
       {
@@ -590,6 +601,33 @@ void DIOopsISR(void)
   }
 }
 
+#ifdef TestMode
+int SimRPTinput = -1;   // The input most recently enabled with RPT, for SRPTF (TestSim.cpp)
+
+// TestMode: a simulated edge on input i (0 = Q ... 7 = X) at level, processed as DIOopsISR processes a real
+// one. Made by SimDItask (TestSim.cpp, STSIMDI).
+void DIOsimEdge(int i, int level)
+{
+  if ((i < 0) || (i > 7)) return;
+  if (level == dioops[i].LastLevel) return;
+  dioops[i].LastLevel = level;
+  if (!dioops[i].Mirror)
+  {
+    DIOreportAfter = DIOholdOff + millis();
+    if (dioops[i].ReportState == CHANGE) dioops[i].Changed = true;
+    if ((dioops[i].ReportState == RISING) && (level == HIGH)) dioops[i].Changed = true;
+    if ((dioops[i].ReportState == FALLING) && (level == LOW)) dioops[i].Changed = true;
+  }
+  else
+  {
+    SDIO_Set_Image(dioops[i].DO, level == LOW ? '0' : '1');
+    DOrefresh;
+    PulseLDAC;
+    UpdateDigitialOutputArray();
+  }
+}
+#endif
+
 // This function is a host command processing function. This function will set up an input port for
 // change monitoring and will send a command to the host when the change is detected.
 // port is Q,R,S,T,U,V,W, or X
@@ -616,6 +654,9 @@ void DIOreportMonitor(char *port, char *mode, bool Report)
     dioops[i].Report = Report;
     dioops[i].Changed = false;
     if(!dioops[i].Mirror) dioops[i].DIh->attached(port[0],CHANGE,DIOopsISR);
+#ifdef TestMode
+    if(Report) SimRPTinput = i;
+#endif
     SendACK;
     return;
   }
@@ -626,6 +667,9 @@ void DIOreportMonitor(char *port, char *mode, bool Report)
     dioops[i].Report = false;
     dioops[i].Changed = false;
     if(!dioops[i].Mirror) dioops[i].DIh->detach();
+#ifdef TestMode
+    if(SimRPTinput == i) SimRPTinput = -1;
+#endif
     SendACK;
     return;
   }

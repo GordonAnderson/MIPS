@@ -60,6 +60,9 @@ void DIOreport(char *port, char *mode);
 void DIOmirror(char *in, char *out);
 void DIOmonitor(char *port, char *mode);
 void DIOchangeReport(char *port);
+#ifdef TestMode
+void DIOsimEdge(int i, int level);
+#endif
 
 // Pulse counter prototypes
 void definePulseCounter(char *DI, char *TL);

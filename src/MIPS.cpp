@@ -8,6 +8,7 @@
 #include <Adafruit_Sensor.h>
 #include <Adafruit_ADS1015.h>
 #include "Variants.h"
+#include "TestSim.h"
 #include "Encoder.h"
 #include <stdarg.h>
 #include <Wire.h>
@@ -1037,6 +1038,9 @@ void setup()
     //LOADparms("default.cfg"); // Load the defaults if the file is present
   }
   LOADparms("default.cfg");   // Load the defaults if the file is present
+#ifdef TestMode
+  DisableDisplay = true;      // A bare Due has no display, DSPOFF,FALSE enables it
+#endif
   SPI.setClockDivider(11);    // If SD card init fails it will slow down the SPI interface
   // Without main power keep the backlight off, MIPSsystemLoop() handles the power off display
   // (message or blank, see PowerOffBlankDisplay in Variants.h)
@@ -1458,6 +1462,9 @@ void ProcessSerial(void)
     while (ProcessCommand() == 0); // WDT_Restart(WDT);
   }
   SerialUSB.flush();     // Added 9/2/2017
+#ifdef TestMode
+  SimDItask();           // Simulated input edges (STSIMDI), before the report so they go out at once
+#endif
   DIOopsReport();
   ReportADCchange();
   LevelDetChangeReport();

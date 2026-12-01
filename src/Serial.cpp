@@ -135,6 +135,15 @@ const Commands  CmdArray[] = 	{
   {"TSIM", CMDfunction, 0, (char *)ReportSimModules},     // TestMode build: list the simulated modules
   {"STSIMNOISE", CMDfloat, 1, (char *)&SimNoiseScale},    // TestMode build: readback noise scale, 0 = off, 1 = normal
   {"GTSIMNOISE", CMDfloat, 0, (char *)&SimNoiseScale},    // TestMode build: returns the readback noise scale
+  {"STSIMDI", CMDfunctionStr, 2, (char *)SetSimDI},       // TestMode build: simulate a square wave on an input,
+                                                          // input,Hz. Q to X, 0.01 to 500 Hz; NA or 0 Hz stops
+  {"GTSIMDI", CMDfunction, 0, (char *)GetSimDI},          // TestMode build: returns the simulated input, input,Hz,jitter
+  {"STSIMDIJIT", CMDfloat, 1, (char *)&SimDIjitter},      // TestMode build: simulated input edge timing noise, +/- mS,
+                                                          // default 1, times the STSIMNOISE scale
+  {"GTSIMDIJIT", CMDfloat, 0, (char *)&SimDIjitter},      // TestMode build: returns the edge timing noise, mS
+  {"SRPTF", CMDfunctionStr, 1, (char *)SetSimRPTfreq},    // TestMode build: simulate the input set with RPT at this
+                                                          // frequency, Hz, 0.01 to 500, 0 stops. NAK if no RPT is set
+  {"GRPTF", CMDfunction, 0, (char *)GetSimRPTfreq},       // TestMode build: returns the RPT input's simulated Hz
 #endif
   {"GAENA", CMDbool, 0, (char *)&MIPSconfigData.UseAnalog}, // Print the UseAnalog flag, true or false
   {"SAENA", CMDbool, 1, (char *)&MIPSconfigData.UseAnalog}, // Sets the UseAnalog flag, true or false
