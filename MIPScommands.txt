@@ -78,7 +78,7 @@ General commands
   GET               Dump file contents, hex, from SD card file
   PUT               Create file on SD card from host interface
   SAVEMOD           Save module EEPROM to SD file. Filename,Board (A or B),Add (hex)
-  LOADMOD           Load module EEPROM from SD file. Filename,Board (A or B),Add (hex)
+  LOADMOD           Load module EEPROM from SD file. Filename,Board (A or B),Add (hex)[,FORCE]. Name must match unless FORCE; RESTOREM or reboot to apply
   SAVEALL           Saves all the modules EEPROM data to the SD card
   LOADALL           Loads all the modules EEPROM data from the SD card
   GETEEPROM         Sends the selected EEPROM data to the host, Board( A or B), Add (Hex)

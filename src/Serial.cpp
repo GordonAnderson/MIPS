@@ -177,7 +177,7 @@ const Commands  CmdArray[] = 	{
   {"GET", CMDfunctionStr, 1, (char *)GetFile},                 // Dump file contents, hex, from SD card file
   {"PUT", CMDfunctionStr, 2, (char *)PutFile},                 // Create file on SD card from host interface
   {"SAVEMOD", CMDfunctionLine, 0, (char *)EEPROMtoSD},         // Save module EEPROM to SD file. Filename,Board (A or B),Add (hex)
-  {"LOADMOD", CMDfunctionLine, 0, (char *)SDtoEEPROM},         // Load module EEPROM from SD file. Filename,Board (A or B),Add (hex)
+  {"LOADMOD", CMDfunctionLine, 0, (char *)SDtoEEPROM},         // Load module EEPROM from SD file. Filename,Board (A or B),Add (hex)[,FORCE]. Name must match unless FORCE; RESTOREM or reboot to apply
   {"SAVEALL", CMDfunction, 0, (char *)SaveAlltoSD},            // Saves all the modules EEPROM data to the SD card
   {"LOADALL", CMDfunction, 0, (char *)LoadAllfromSD},          // Loads all the modules EEPROM data from the SD card
   {"GETEEPROM", CMDfunctionStr, 2, (char *)EEPROMtoSerial},    // Sends the selected EEPROM data to the host, Board( A or B), Add (Hex)

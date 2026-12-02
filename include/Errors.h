@@ -95,4 +95,7 @@ extern int ErrorCode;
 #define ERR_QUADELECTTMO            134     // QUAD scan, electrometer did not finish its acquisition before the timeout
 #define ERR_QUADLTBUSY              135     // QUAD scan, LT is in use as the DCbias profile level input and cannot drive the electrometer trigger
 #define ERR_RFARBFAIL               136     // RF amp Rev 3, the resolving DC readback ADC did not respond
+// Module EEPROM file errors
+#define ERR_MODNAMEMISMATCH         137     // LOADMOD, the module name in the file does not match the module's EEPROM (use FORCE)
+#define ERR_WRITINGSD               138     // Error writing data to the SD card, card full or failed
 #endif

@@ -266,150 +266,198 @@ void ComputeCRCbyte(byte *crc, byte by)
   }
 }
 
+// Module EEPROM image size, and where the module name sits in it: every module's EEPROM
+// structure starts with int16_t Size then char Name[20].
+#define MODEEPROMSIZE   512
+#define MODNAMEOFFSET   2
+#define MODNAMELEN      20
+
+// True if addr is one of the module EEPROM addresses (ModuleAddresses, Variants.cpp).
+static bool ValidModuleAddress(int addr)
+{
+  for(int i=0; i<NumModAdd; i++) if(ModuleAddresses[i] == addr) return true;
+  return false;
+}
+
+// Reads the module name from a module's EEPROM into name (MODNAMELEN+1 bytes, always
+// terminated). Restores the board select. Returns 0 if the EEPROM answered.
+static int ReadModuleName(uint8_t board, uint8_t EEPROMadd, char *name)
+{
+  int cb = SelectedBoard();
+  SelectBoard(board);
+  int err = ReadEEPROM(name, EEPROMadd, MODNAMEOFFSET, MODNAMELEN);
+  SelectBoard(cb);
+  name[MODNAMELEN] = 0;
+  return err;
+}
+
+// True if the name in an EEPROM image matches the name in the module's EEPROM.
+static bool ModuleNameMatches(uint8_t *image, uint8_t board, uint8_t EEPROMadd)
+{
+  char name[MODNAMELEN+1];
+
+  if(ReadModuleName(board, EEPROMadd, name) != 0) return false;
+  return strncmp(name, (char *)&image[MODNAMEOFFSET], MODNAMELEN) == 0;
+}
+
+// Reads a full EEPROM image from an open file. Returns 0 if MODEEPROMSIZE bytes were read.
+static int ReadEEPROMimage(File &file, uint8_t *buf)
+{
+  int i,fVal;
+
+  for(i=0; i<MODEEPROMSIZE; i++)
+  {
+    if((fVal = file.read()) == -1) break;
+    buf[i] = fVal;
+  }
+  if(i != MODEEPROMSIZE) return ERR_READINGSD;
+  return 0;
+}
+
+// Writes an EEPROM image to a module, restoring the board select. Returns 0 if written.
+static int WriteEEPROMimage(uint8_t *buf, uint8_t board, uint8_t EEPROMadd)
+{
+  int cb = SelectedBoard();
+  SelectBoard(board);
+  int err = WriteEEPROM(buf, EEPROMadd, 0, MODEEPROMSIZE);
+  SelectBoard(cb);
+  if(err != 0) return ERR_EEPROMWRITE;
+  return 0;
+}
+
 // This function reads the EEPROM contents from the selected module and writes
 // the data to a file on the SD card. If the file is present it will be overwritten.
-// Returns 0 is operation completes with no errors.
+// Restores the board select. Returns 0 if the operation completes with no errors.
 int SaveEEPROMtoSD(char *FileName, uint8_t board, uint8_t EEPROMadd)
 {
-  uint8_t buf[512];
-  File file;
+  uint8_t buf[MODEEPROMSIZE];
+  File    file;
+  int     cb,err;
     
-  // Read the EEPROM
-  SelectBoard(board);
-  if(ReadEEPROM(buf, EEPROMadd, 0, 512) != 0) return ERR_EEPROMREAD;
-  // Write the data to SD card
-  // Test SD present flag, exit and NAK if no card or it failed to init
   if(!SDcardPresent) return ERR_NOSDCARD;
+  // Read the EEPROM
+  cb = SelectedBoard();
+  SelectBoard(board);
+  err = ReadEEPROM(buf, EEPROMadd, 0, MODEEPROMSIZE);
+  SelectBoard(cb);
+  if(err != 0) return ERR_EEPROMREAD;
+  // Write the data to SD card
   AtomicBlock< Atomic_RestoreState > a_Block;
   SD.begin(_sdcs);
-  // Remove the existing default.cfg file
+  // Remove the existing file, FILE_WRITE appends
   SD.remove(FileName);
-  // Open file and write config structure to disk
   if(!(file=SD.open(FileName,FILE_WRITE))) return ERR_CANTCREATEFILE;
-  file.write((byte *)buf,512);
+  size_t n = file.write((byte *)buf,MODEEPROMSIZE);
   file.close();
+  // A full or failing card can write fewer bytes than asked for
+  if(n != MODEEPROMSIZE) return ERR_WRITINGSD;
   return(0);
 }
 
 // This function writes the EEPROM contents on the selected module from the
-// the selected file on the SD card. 
-// Returns 0 is operation completes with no errors.
-int LoadEEPROMfromSD(char *FileName, uint8_t board, uint8_t EEPROMadd)
+// the selected file on the SD card. Unless force is true the module name in the
+// file must match the name in the module's EEPROM. Only the EEPROM is changed, the
+// module uses the new data after RESTOREM,<type> or a reboot.
+// Restores the board select. Returns 0 if the operation completes with no errors.
+int LoadEEPROMfromSD(char *FileName, uint8_t board, uint8_t EEPROMadd, bool force)
 {
-  uint8_t buf[512];
-  int     i,fVal;
+  uint8_t buf[MODEEPROMSIZE];
   File    file;
+  int     err;
     
   // Read file from SD card
   if(!SDcardPresent) return ERR_NOSDCARD;
   {
      AtomicBlock< Atomic_RestoreState > a_Block;
      SD.begin(_sdcs);
-     // Open the file
      if(!(file=SD.open(FileName,FILE_READ))) return ERR_CANTOPENFILE;
-     // read the data
-     for(i=0;i<512;i++)
-     {
-       if((fVal = file.read()) == -1) break;
-       buf[i] = fVal;
-     }
+     err = ReadEEPROMimage(file, buf);
      file.close();
   }
-  if(i != 512) return ERR_READINGSD;
-  // Write data to EEPROM
-  SelectBoard(board);  
-  if(WriteEEPROM(buf, EEPROMadd, 0, 512) != 0) return ERR_EEPROMWRITE;
-  return 0;
+  if(err != 0) return err;
+  if(!force && !ModuleNameMatches(buf, board, EEPROMadd)) return ERR_MODNAMEMISMATCH;
+  return WriteEEPROMimage(buf, board, EEPROMadd);
 }
 
-// This function saves the EEPROM data to the SD card.
-// This function is called by the serial command processor with the parameters
-// in the ring buffer. This routine expects the following:
-// FileName
-// Module address, A or B
-// EEPROM TWI address, hex
+// Reads the SAVEMOD/LOADMOD arguments from the ring buffer:
+// FileName,Board (A or B),Address (hex, a module EEPROM address)[,FORCE]
+// FORCE is accepted only when allowForce is true. Returns false on a bad argument, after
+// discarding the rest of the line so the leftover tokens are not read as a new command.
+static bool GetModuleFileArgs(String &FileName, int &brd, int &add, bool allowForce, bool &force)
+{
+  char *Token,Module;
+  bool eol = false;
+  // Next token, NULL at the end of the line
+  auto next = [&]() -> char * {
+    if(eol) return NULL;
+    char *t = GetToken(true);
+    if((t == NULL) || (t[0] == '\n')) { eol = true; return NULL; }
+    return t;
+  };
+  // Bad argument: drop the rest of the line
+  auto fail = [&]() -> bool {
+    while(next() != NULL);
+    return false;
+  };
+
+  force = false;
+  next();
+  if((Token = next()) == NULL) return fail();
+  FileName = Token;
+  next();
+  if((Token = next()) == NULL) return fail();
+  Module = toupper(Token[0]);
+  if(((Module != 'A') && (Module != 'B')) || (Token[1] != 0)) return fail();
+  brd = (Module == 'B') ? 1 : 0;
+  next();
+  if((Token = next()) == NULL) return fail();
+  if(sscanf(Token,"%x",&add) != 1) return fail();
+  if(!ValidModuleAddress(add)) return fail();
+  if((Token = next()) == NULL) return true;          // end of line
+  if(!allowForce || (Token[0] != ',')) return fail();
+  if((Token = next()) == NULL) return fail();
+  if(strcasecmp(Token,"FORCE") != 0) return fail();
+  force = true;
+  if(next() != NULL) return fail();
+  return true;
+}
+
+// SAVEMOD,FileName,Board (A or B),Address (hex)
+// Saves a module's EEPROM to a file on the SD card.
 void EEPROMtoSD(void)
 {
-   char   *Token,Module;
-   String sToken,FileName;
-   int    add,err,brd;
+  String FileName;
+  int    add,err,brd;
+  bool   force;
 
-   while(1)
-   {
-     // Read all the arguments
-     GetToken(true);
-     if((Token = GetToken(true)) == NULL) break;
-     FileName = Token;
-     GetToken(true);
-     if((Token = GetToken(true)) == NULL) break;
-     Module = toupper(Token[0]);
-     GetToken(true);
-     if((Token = GetToken(true)) == NULL) break;
-     sscanf(Token,"%x",&add);
-     if((Token = GetToken(true)) == NULL) break;
-     if(Token[0] != '\n') break;
-     // Test the Module range
-     if((Module != 'A') && (Module != 'B')) break;
-     // Now we can call the function!
-     brd = 0;
-     if(Module == 'B') brd = 1; 
-     if((err = SaveEEPROMtoSD((char *)FileName.c_str(), brd, add)) != 0)
-     {
-       SetErrorCode(err);
-       SendNAK;
-       return;
-     }
-     SendACK;
-     return;
-   }
-   // If here then we had bad arguments!
-  SetErrorCode(ERR_BADARG);
-  SendNAK;  
+  if(!GetModuleFileArgs(FileName, brd, add, false, force)) BADARG;
+  if((err = SaveEEPROMtoSD((char *)FileName.c_str(), brd, add)) != 0)
+  {
+    SetErrorCode(err);
+    SendNAK;
+    return;
+  }
+  SendACK;
 }
 
-// This function restores the EEPROM data from the SD card.
-// This function is called by the serial command processor with the parameters
-// in the ring buffer. This routine expects the following:
-// FileName
-// Module address, A or B
-// EEPROM TWI address, hex
+// LOADMOD,FileName,Board (A or B),Address (hex)[,FORCE]
+// Writes a module's EEPROM from a file on the SD card. The module name in the file must
+// match the module's EEPROM; FORCE skips that check, to recover a blank or corrupted
+// EEPROM. Only the EEPROM changes, send RESTOREM,<type> or reboot to use the new data.
 void SDtoEEPROM(void)
 {
-   char   *Token,Module;
-   String sToken,FileName;
-   int    add,err,brd;
+  String FileName;
+  int    add,err,brd;
+  bool   force;
 
-   while(1)
-   {
-     // Read all the arguments
-     GetToken(true);
-     if((Token = GetToken(true)) == NULL) break;
-     FileName = Token;
-     GetToken(true);
-     if((Token = GetToken(true)) == NULL) break;
-     Module = toupper(Token[0]);
-     GetToken(true);
-     if((Token = GetToken(true)) == NULL) break;
-     sscanf(Token,"%x",&add);
-     if((Token = GetToken(true)) == NULL) break;
-     if(Token[0] != '\n') break;
-     // Test the Module range
-     if((Module != 'A') && (Module != 'B')) break;
-     // Now we can call the function!
-     brd = 0;
-     if(Module == 'B') brd = 1; 
-     if((err = LoadEEPROMfromSD((char *)FileName.c_str(), brd, add)) != 0)
-     {
-       SetErrorCode(err);
-       SendNAK;
-       return;
-     }
-     SendACK;
-     return;
-   }
-   // If here then we had bad arguments!
-  SetErrorCode(ERR_BADARG);
-  SendNAK;  
+  if(!GetModuleFileArgs(FileName, brd, add, true, force)) BADARG;
+  if((err = LoadEEPROMfromSD((char *)FileName.c_str(), brd, add, force)) != 0)
+  {
+    SetErrorCode(err);
+    SendNAK;
+    return;
+  }
+  SendACK;
 }
 
 // Lists all files found on the SD card
@@ -796,60 +844,47 @@ TimeoutExit:
   return;
 }
 
+// Builds the SAVEALL/LOADALL file name for a module: first three characters of the
+// module name, _, board A or B, _, EEPROM address in hex, for example DCb_A_52.
+static void ModuleFileName(char *filename, const char *modname, int board, uint8_t addr)
+{
+  for(int i=0; i<3; i++) filename[i] = modname[i];
+  filename[3] = '_';
+  filename[4] = board ? 'B' : 'A';
+  filename[5] = '_';
+  sprintf(&filename[6],"%02x",addr);
+}
+
+// SAVEALL
 // This function will save all the module's EEPROM data to files on the SD card.
 // All modules found are saved with the following naming convention:
 // Name_board_add where
 // Name = first three chars for name found in EEPROM
 // board = A or B
 // add = hex address of EEPROM
+// Prints a line per module, then ACK, or NAK on the first error.
 void SaveAlltoSD(void)
 {
   char    filename[10];
-  uint8_t addr;
-  char    signature[20];
+  char    name[MODNAMELEN+1];
   int     err;
 
-  // Loop through all the addresses looking for signatures
+  if(!SDcardPresent)
+  {
+    SetErrorCode(ERR_NOSDCARD);
+    SendNAK;
+    return;
+  }
   for(int i=0; i<NumModAdd; i++)
   {
-    addr = ModuleAddresses[i];
-    // Set board select to A
-    ENA_BRD_A;
-    if (ReadEEPROM(signature, addr, 0, 20) == 0)
+    for(int board=0; board<2; board++)
     {
-      // Build file name
-      for(int i=0; i<3; i++) filename[i] = signature[2+i];
-      filename[3] = '_';
-      filename[4] = 'A';
-      filename[5] = '_';
-      sprintf(&filename[6],"%02x",addr);
-      // Save to SD
+      if((board == 1) && !MIPSconfigData.UseBRDSEL) continue;
+      if(ReadModuleName(board, ModuleAddresses[i], name) != 0) continue;
+      ModuleFileName(filename, name, board, ModuleAddresses[i]);
       serial->print("Saving: ");
       serial->println(filename);
-      err = SaveEEPROMtoSD(filename, 0, addr);
-      if(err != 0)
-      {
-        SetErrorCode(err);
-        SendNAK;
-        return;   
-      }
-    }
-    if(!MIPSconfigData.UseBRDSEL) continue;
-    // Set board select to B
-    ENA_BRD_B;
-    if (ReadEEPROM(signature, addr, 0, 20) == 0)
-    {
-      // Build file name
-      for(int i=0; i<3; i++) filename[i] = signature[2+i];
-      filename[3] = '_';
-      filename[4] = 'B';
-      filename[5] = '_';
-      sprintf(&filename[6],"%02x",addr);
-      // Save to SD
-      serial->print("Saving: ");
-      serial->println(filename);
-      err = SaveEEPROMtoSD(filename, 1, addr);    
-      if(err != 0)
+      if((err = SaveEEPROMtoSD(filename, board, ModuleAddresses[i])) != 0)
       {
         SetErrorCode(err);
         SendNAK;
@@ -860,16 +895,22 @@ void SaveAlltoSD(void)
   SendACK;
 }
 
+// LOADALL
 // This function will search the SD card for files with the following format:
 // Name_board_add where
 // Name = first three chars for name found in EEPROM
 // board = A or B
 // add = hex address of EEPROM
-// If found and the size is 512 then the files will be loaded into module EEPROM.
+// A 512 byte file is written to the module EEPROM when the module is present (board B
+// only when board select is in use) and the module name in the file matches the name in
+// the module's EEPROM. Prints a line per file, then ACK, or NAK if any write failed.
+// Only the EEPROMs change, reboot to use the new data.
 void LoadAllfromSD(void)
 {
-  File root, entry;
-  int  board, addr;
+  File    root, entry;
+  int     board, addr, err, lastErr = 0;
+  uint8_t buf[MODEEPROMSIZE];
+  char    fname[13];
 
   if (!SDcardPresent)
   {
@@ -877,34 +918,54 @@ void LoadAllfromSD(void)
     SendNAK;
     return;
   }
+  // Init the card once, the files are read through the open directory scan
   SD.begin(_sdcs);
-  root = SD.open("/", FILE_READ);
-  SendACKonly;
+  if(!(root = SD.open("/", FILE_READ)))
+  {
+    SetErrorCode(ERR_CANTOPENFILE);
+    SendNAK;
+    return;
+  }
   root.rewindDirectory();
   while (true)
   {
     if (!(entry = root.openNextFile())) break;
+    strncpy(fname, entry.name(), sizeof(fname)-1);
+    fname[sizeof(fname)-1] = 0;
     // Test the name to see if its a valid filename
-    if((strlen(entry.name()) == 8) && (entry.name()[3] == '_') && (entry.name()[5] == '_') && (entry.size() == 512))
+    if((strlen(fname) != 8) || (fname[3] != '_') || (fname[5] != '_') || (entry.size() != MODEEPROMSIZE) || entry.isDirectory()) { entry.close(); continue; }
+    if((toupper(fname[4]) != 'A') && (toupper(fname[4]) != 'B')) { entry.close(); continue; }
+    board = (toupper(fname[4]) == 'B') ? 1 : 0;
+    if((board == 1) && !MIPSconfigData.UseBRDSEL) { entry.close(); continue; }
+    if((sscanf(&fname[6],"%x",&addr) != 1) || !ValidModuleAddress(addr)) { entry.close(); continue; }
+    err = ReadEEPROMimage(entry, buf);
+    entry.close();
+    serial->print(fname);
+    if(err == 0)
     {
-      if((toupper(entry.name()[4]) == 'A') || (toupper(entry.name()[4]) == 'B'))
+      if(!ModuleNameMatches(buf, board, addr))
       {
-        board = 0;
-        if(toupper(entry.name()[4]) == 'B') board = 1;
-        sscanf(&entry.name()[6],"%x",&addr);
-        serial->print("Writing: ");
-        serial->println(entry.name());
-        //entry.close();
-        int err = LoadEEPROMfromSD(entry.name(), board, addr);    
-        if(err != 0)
-        {
-          serial->print("Error writting EEPROM: ");
-          serial->println(err);
-        }
+        serial->println(": skipped, module not present or name does not match");
+        continue;
       }
+      err = WriteEEPROMimage(buf, board, addr);
     }
+    if(err != 0)
+    {
+      serial->print(": error ");
+      serial->println(err);
+      lastErr = err;
+      continue;
+    }
+    serial->println(": written");
   }
-  root.close();  
+  root.close();
+  if(lastErr != 0)
+  {
+    SetErrorCode(lastErr);
+    SendNAK;
+    return;
+  }
   SendACK;
 }
 
@@ -912,16 +973,15 @@ void LoadAllfromSD(void)
 // active serial port. The data is converted to an ASCII hex block and sent using
 // the protocol described above. The MIPS host app is designed to use this function.
 // brd is A or B
-// add is 0x50, 0x52, 0x54, or 0x56
+// add is a module EEPROM address in hex (ModuleAddresses: 0x50, 0x52, 0x54, 0x56, 0x60, 0x62)
 void EEPROMtoSerial(char *brd, char *add)
 {
   char sbuf[3];
   int  addr,board;
   byte buf[512];
 
-  sscanf(add,"%x",&addr);
   // Check the inputs and exit if error
-  if((((toupper(brd[0]) != 'A') && (toupper(brd[0] != 'B'))) || (addr < 0x50) || (addr > 0x56) || ((addr & 1) !=0)))
+  if((sscanf(add,"%x",&addr) != 1) || ((toupper(brd[0]) != 'A') && (toupper(brd[0]) != 'B')) || !ValidModuleAddress(addr))
   {
       SetErrorCode(ERR_BADARG);
       SendNAK;
@@ -929,9 +989,12 @@ void EEPROMtoSerial(char *brd, char *add)
   }
   board = 0;
   if(toupper(brd[0]) == 'B') board = 1;
-  // Read the EEPROM data
+  // Read the EEPROM data, restoring the board select
+  int cb = SelectedBoard();
   SelectBoard(board);
-  if(ReadEEPROM(buf, addr, 0, 512) != 0) 
+  int err = ReadEEPROM(buf, addr, 0, 512);
+  SelectBoard(cb);
+  if(err != 0) 
   {
     SetErrorCode(ERR_EEPROMREAD);
     SendNAK;
@@ -955,7 +1018,7 @@ void EEPROMtoSerial(char *brd, char *add)
 // active serial port. The data is converted to an ASCII hex block and sent using
 // the protocol described above. The MIPS host app is designed to use this function.
 // brd is A or B
-// add is 0x50, 0x52, 0x54, or 0x56
+// add is a module EEPROM address in hex (ModuleAddresses: 0x50, 0x52, 0x54, 0x56, 0x60, 0x62)
 void SerialtoEEPROM(char *brd, char *add)
 {
   char sbuf[3],*Token,c;
@@ -963,9 +1026,8 @@ void SerialtoEEPROM(char *brd, char *add)
   byte buf[512];
   uint32_t start;
 
-  sscanf(add,"%x",&addr);
   // Check the inputs and exit if error
-  if((((toupper(brd[0]) != 'A') && (toupper(brd[0] != 'B'))) || (addr < 0x50) || (addr > 0x56) || ((addr & 1) !=0)))
+  if((sscanf(add,"%x",&addr) != 1) || ((toupper(brd[0]) != 'A') && (toupper(brd[0]) != 'B')) || !ValidModuleAddress(addr))
   {
       SetErrorCode(ERR_BADARG);
       SendNAK;
@@ -1004,8 +1066,7 @@ void SerialtoEEPROM(char *brd, char *add)
     if((Token[0] == '\n') && (crc == ComputeCRC(buf,512)))
     {
       // Write the EEPROM buffer
-      SelectBoard(board);  
-      if(WriteEEPROM(buf, addr, 0, 512) == 0)
+      if(WriteEEPROMimage(buf, board, addr) == 0)
       {
         serial->println("EPROM data written!");
         return;
