@@ -1376,24 +1376,28 @@ bool SerialNavigation(char c)
   return false;
 }
 
-// The SerialWD function monitors the availability of data on the USB serial port 
-// and resets the communication power if no data has been received within a specified 
-// watchdog timeout period. It utilizes a static variable to track the last time data 
-// was received and calls SerialPortReset() if the timeout condition is met.
+// Time the last character was read from the USB serial port, set in ReadAllSerial.
+static ulong lastUSBcharT = 0;
+
+// Serial watchdog (SSERWD, seconds, 0 or less is off). If no character is received on the USB
+// serial port for SerialWatchDog seconds the USB port is reset (SerialPortReset), to recover a
+// port frozen by noise. MIPS keeps running. The time is taken where characters are read, not by
+// checking available(), which could miss a command and leave an old time. The timer restarts
+// when the watchdog is turned on, so enabling it after a quiet period does not reset the port.
 void SerialWD(void)
 {
-  static ulong lastcharT;
+  static int lastSetting = 0;
 
-  if (SerialUSB.available() > 0)
+  if (SerialWatchDog != lastSetting)
   {
-    lastcharT = millis();
-    return;
+    lastSetting = SerialWatchDog;
+    lastUSBcharT = millis();
   }
   if (SerialWatchDog <= 0) return;
-  if (((millis() - lastcharT) / (ulong)1000) < (ulong)SerialWatchDog) return;
-  // If here rest the comm power, watchdog timeout. 
+  if ((millis() - lastUSBcharT) < (ulong)SerialWatchDog * 1000UL) return;
+  // If here reset the USB port, watchdog timeout
   SerialPortReset();
-  lastcharT = millis();
+  lastUSBcharT = millis();
 }
 
 void ReadAllSerial(void)
@@ -1411,6 +1415,7 @@ void ReadAllSerial(void)
   // Put serial received characters in the input ring buffer
   while (SerialUSB.available() > 0)
   {
+    lastUSBcharT = millis();
     ResetFilamentSerialWD();
     serial = &SerialUSB;
     char c = SerialUSB.read();
