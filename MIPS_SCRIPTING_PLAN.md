@@ -1,6 +1,9 @@
 # MIPS Device Scripting: Implementation Plan
 
-Status: planned, not started (November 26, 2026). Nothing in the firmware has been changed for this yet.
+Status: phases 1 to 6 built on the `dev` branch and bench tested on a bare Due (December 1, 2026).
+Still to do: the hardware tests that need a MIPS (SD card save and autorun, safe boot, QUAD scan and
+table mode, free RAM with all modules, a long run) and the scripting chapter in the MIPS manual. See
+**As built** below and `MIPS_SCRIPTING_TESTPLAN.md`.
 
 ## Goal
 
@@ -12,10 +15,50 @@ call fast built-in functions (syscalls), loop and make decisions, without a PC i
 
 - **2 script slots.**
 - **Scripts are saved to the SD card** and can be reloaded at boot.
-- Built behind a build flag in `include/Variants.h`, default off until proven.
+- **Memory is allocated only when scripting is used** (December 1, 2026): a slot's full 2 KB buffer,
+  VM and thread are allocated by the first load into it, and `SCRIPTFREE` releases them.
+- **2 KB code buffer per slot.**
+- **No build flag**: scripting is always built in; unused it costs about 170 bytes of RAM.
+- **Deny list** (not an allow list) of commands a script may not call.
+- **Syscalls**: the Phase 4 list plus RF level and ESI readbacks.
 
-Still to decide when work starts: code buffer size per slot (1 KB or 2 KB suggested), the syscall
-list, and the final deny list of commands a script may not call.
+## As built
+
+Files: `src/MIPSScript.cpp`, `include/MIPSScript.h`, the pinned VM core in `lib/GAACE_Script`
+(GAACE_Script commit 8aed0f1, its 35 native tests pass), and small hooks in `src/MIPS.cpp`. Where it
+differs from the plan below:
+
+- **Memory on use.** Nothing is allocated at boot. The first `SCRIPTLOAD`, `SCRIPTAPPEND` or
+  `SCRIPTRESTORE` to a slot allocates it (2,528 bytes measured) and adds its thread; `SCRIPTFREE`
+  removes the thread and frees it. A failed first load frees the slot again. 30 load and free cycles
+  returned the same free RAM. Release build cost: 9.3 KB flash, 172 bytes static RAM.
+- **Where scripts run.** A slot's thread only marks the script due; `ScriptTask()`, called from
+  `loop()` right after `control.run()`, runs it. Table mode, QUAD scan and some module code call
+  `control.run()` themselves; a script never runs there, it waits until the main loop is back. So
+  scripts are paused, not stopped, during a table or scan, and the `cmd()` bridge never runs inside
+  another command or thread.
+- **The `cmd()` bridge (Phase 3).** Instead of saving and swapping the ring buffer, a script command
+  is run directly with `ExecuteCommand()`, with its own argument buffers and `serial` pointed at a
+  capture stream, so the host's ring buffer, partly received line and `ProcessCommand()` state are
+  never touched and no idle gate is needed. `CMDfunctionLine` commands read their arguments from the
+  ring buffer: those arguments are put in front of the host's unread data and removed afterwards, and
+  the host's partial token is saved and restored. `ProcessSerial()` returns at once while a script
+  command runs, so a command that calls it cannot run host commands in between. The host's mute,
+  echo and error code are kept. Scripts have no strings, so the command name may carry fixed leading
+  arguments (`cmd("SDIO,A", 1)` sends `SDIO,A,1`), and a bool set takes 1 or 0.
+- **NAK visibility.** `GSCRIPTERR,<slot>` returns the count of NAKed script commands, the last error
+  code and the last NAKed command line.
+- **Hex loading.** MIPS tokens are 20 characters, so the three load commands are `CMDfunctionLine`
+  and read the hex straight from the ring buffer; `GAACEScriptHex` is not used.
+- **Persistence.** `SCRIPT<n>.BIN` on the SD card holds a header (magic, version, syscall hash,
+  interval) and the payload. Autorun is a per slot marker file, `SCRIPT<n>.RUN`, set with
+  `SAUTORUN,<slot>,TRUE|FALSE`, not a `SAVE` setting: the configuration has no spare bytes left. Holding
+  the knob at power up (the existing "use defaults" gesture) skips autorun. `SCRIPTERASE` deletes both.
+- **`GCMDS` now starts with an ACK**, like the other commands that return data; `gsc.py --upload`
+  needs it to find the list.
+- **Thread limit** raised from 15 to 20, and `ThreadController::remove()` fixed: it dereferenced
+  empty slots and would crash on `SCRIPTFREE`.
+- **`GFREEMEM`** (new) returns free RAM, the gap between heap and stack plus freed heap blocks.
 
 ## Reference projects
 
@@ -61,16 +104,16 @@ So MIPS needs its own runtime layer on top of the VM core. That is the main work
 
 ## Plan
 
-### Phase 0: decisions
+### Phase 0: decisions (done)
 Slot code buffer size, syscall list, deny list, build flag name (for example `MIPSscript`).
 
-### Phase 1: VM core
+### Phase 1: VM core (done)
 - Copy `GAACEScript.{h,cpp}` and `GAACEScriptHex.{h,cpp}` from a tagged GAACE_Script version into
   `lib/GAACE_Script/` (pinned copy, so upstream changes cannot change MIPS without review).
 - Build for the Due; run GAACE_Script's native tests (`pio test -e native` in that repo) on the
   same version.
 
-### Phase 2: MIPS runtime, `src/MIPSScript.cpp`
+### Phase 2: MIPS runtime, `src/MIPSScript.cpp` (done)
 - Two slot objects, each a `Thread` subclass named `Script0`, `Script1`, added to `control`, created
   disabled.
 - Start, stop and interval use the existing MIPS thread commands `STHRDENA,Script0,TRUE|FALSE` and
@@ -85,7 +128,7 @@ Slot code buffer size, syscall list, deny list, build flag name (for example `MI
   the ring buffer, so the 3 to 4 argument commands use `CMDfunctionLine`. Check the hex argument
   length against the ring buffer and token limits; use `SCRIPTAPPEND` chunks if needed.
 
-### Phase 3: the `cmd()` bridge (highest risk)
+### Phase 3: the `cmd()` bridge (highest risk) (done, built differently, see As built)
 - Run a script command only when the host parser is idle: `ProcessCommand()` is in its `PCcmd`
   state and `RB` holds no partial command line. Otherwise the script waits (`VM_WAITING`) and
   retries next tick.
@@ -100,12 +143,12 @@ Slot code buffer size, syscall list, deny list, build flag name (for example `MI
   - the script commands themselves.
 - Prefer an allow list later if the deny list proves hard to keep complete.
 
-### Phase 4: syscalls
+### Phase 4: syscalls (done)
 Fast paths that avoid the command parser: `millis()`, controller ADC read, digital input read,
 digital output write, DC bias readback, print to host. Append-only table (the hash changes if
 entries are reordered).
 
-### Phase 5: SD card persistence (required)
+### Phase 5: SD card persistence (required) (built, needs a MIPS with an SD card to test)
 - `SCRIPTSAVE,<slot>` / `SCRIPTRESTORE,<slot>`: one file per slot on the SD card (for example
   `SCRIPT0.BIN`) holding the code buffer, length, syscall hash, interval and enable state, as
   USBrepeater does on flash.
@@ -116,13 +159,13 @@ entries are reordered).
 - Use the existing SD file code (`src/FILEIO.cpp`, `SAVE`/macro files) and check SD access is not
   done from an ISR.
 
-### Phase 6: host tools
+### Phase 6: host tools (done: gsc.py --upload works, single and chunked)
 - Test `gsc.py --upload` against MIPS: ACK (0x06) and NAK (0x15) match, but check the `GCMDS`
   output (MIPS prints one command per line) and the `GSYSCALLS`/`GSCRIPTST` formats.
 - Save the MIPS syscall table (`gsc.py --list-syscalls ... --save-syscalls mips.json`) for offline
   compiling. MIPS host app integration follows GAACE_Script's `MIPS_HOST_APP_INTEGRATION.md`.
 
-### Phase 7: test and document
+### Phase 7: test and document (bench tests done; hardware tests and manual chapter open)
 - Hardware tests:
   - script loop running while the host sends commands continuously;
   - script `cmd()` during QUAD scan and table mode (must be refused or deferred);

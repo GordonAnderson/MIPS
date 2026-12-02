@@ -9,6 +9,7 @@
 #include <Adafruit_ADS1015.h>
 #include "Variants.h"
 #include "TestSim.h"
+#include "MIPSScript.h"
 #include "Encoder.h"
 #include <stdarg.h>
 #include <Wire.h>
@@ -135,6 +136,7 @@ bool Suspend = false;
 
 bool NormalStartup = true;
 bool SDcardPresent = false;
+bool PBheldAtStartup = false;   // Knob held down at power up, skips script autorun (MIPSScript)
 
 bool DisableDisplay = false;
 
@@ -781,6 +783,7 @@ void Signon(void)
 #ifndef TestMode
   while (digitalRead(PB) == HIGH) PBwasPressed = true;
 #endif
+  PBheldAtStartup = PBwasPressed;
   delay(100); // bounce delay
   //
   // The display offset (SDSPXY) applies: OffsetPrintln starts every line at the X offset
@@ -1110,11 +1113,16 @@ void setup()
   // Add threads to the controller
   control.add(&MIPSsystemThread);
   control.add(&LEDThread);
+  // Scripting commands, before the startup macro so it can use them. No memory is used until a
+  // script is loaded.
+  ScriptInit();
   // If a startup masco is defined, play it now
   if (strlen(MIPSconfigData.StartupMacro) > 0)
   {
     MacroPlay(MIPSconfigData.StartupMacro, true);
   }
+  // Load and start the scripts saved with autorun on, skipped if the knob was held at power up
+  ScriptAutorun();
   Ethernet_init();
   watchdogEnable();
   LogMessage("System starting up!");
@@ -1452,6 +1460,8 @@ void attachProcessSerial(void (*func)(void))
 // This function process all the serial IO and commands
 void ProcessSerial(void)
 {
+  // A script command is running and called this, host commands wait until it is finished
+  if (ScriptCmdActive()) return;
   ReadAllSerial();
   if(onProcessSerial != NULL) onProcessSerial();
   // If there is a command in the input ring buffer, process it!
@@ -1522,7 +1532,11 @@ void loop()
   // run ThreadController
   // this will check every thread inside ThreadController,
   // if it should run. If yes, he will run it;
-  if (!Suspend) control.run();
+  if (!Suspend)
+  {
+    control.run();
+    ScriptTask();     // Runs the scripts the threads marked due, only from here, see MIPSScript.cpp
+  }
   else  ProcessLED();
   // Return to main menu if the startup delay is 0 and no button activity for
   // 1 min

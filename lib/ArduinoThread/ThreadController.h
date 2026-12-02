@@ -19,7 +19,7 @@
 #include "Thread.h"
 #include "inttypes.h"
 
-#define MAX_THREADS		15
+#define MAX_THREADS		20      // Was 15, raised for the two script slot threads (MIPSScript)
 
 class ThreadController: public Thread{
 protected:

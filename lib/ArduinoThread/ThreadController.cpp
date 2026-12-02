@@ -66,7 +66,7 @@ void ThreadController::remove(int id){
 	// Find Threads with the id, and removes
 	bool found = false;
 	for(int i = 0; i < MAX_THREADS; i++){
-		if(thread[i]->ThreadID == id){
+		if(thread[i] != NULL && thread[i]->ThreadID == id){   // NULL check added for SCRIPTFREE, empty slots crashed it
 			thread[i] = NULL;
 			cached_size--;
 			return;

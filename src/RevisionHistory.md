@@ -1588,6 +1588,29 @@
 //          the front panel value refresh while it is disabled (up to 15 mS a pass on the RF driver page): the
 //          RF driver thread went from up to 18 mS to under 1 mS. Tested on a bare Due: 200 Hz CHANGE gave 399.8
 //          reports/s of 400. Release builds are unchanged (all inside TestMode). See MIPS_TESTMODE_PLAN.md.
+//     16.) Scripting (dev branch, December 1, 2026). MIPS runs GAACE_Script bytecode scripts compiled on the PC
+//          with gsc.py (gsc.py --upload <port> --slot 0). Two slots, threads Script0 and Script1, started and
+//          timed with STHRDENA / STHRDINT. A slot's memory (2 KB code buffer, VM and thread, 2,528 bytes) is
+//          allocated by its first SCRIPTLOAD, SCRIPTAPPEND or SCRIPTRESTORE and released by the new SCRIPTFREE,
+//          so scripting costs about 170 bytes of RAM when unused (9.3 KB flash). New commands: SCRIPTLOAD,
+//          SCRIPTAPPEND, SCRIPTCOMMIT, GSCRIPTLIMITS, GSYSCALLS, GSCRIPTST, GSCRIPTVAR, GSCRIPTERR, SCRIPTSTOP,
+//          SCRIPTFREE, SCRIPTSAVE, SCRIPTRESTORE, SCRIPTERASE, SAUTORUN, GAUTORUN (SD card files SCRIPT<n>.BIN and
+//          SCRIPT<n>.RUN; hold the knob at power up to skip autorun). Scripts call any command with cmd() /
+//          cmdf() except a deny list (blocking, interactive, reset or erase, and the script commands), and
+//          syscalls: millis, adc_read, dio_read, dio_write, dcb_read, rf_vpp_p, rf_vpp_n, esi_read,
+//          esi_current, print_int, print_float. Scripts run only from the main loop, after control.run(), so
+//          they pause during table mode, a QUAD scan or a long command. A script command runs with its own
+//          arguments and captured output and never disturbs a host command being received. The VM core is a
+//          pinned copy of GAACE_Script commit 8aed0f1 in lib/GAACE_Script. Bench tested on a bare Due; SD
+//          save, autorun and full system tests are still to run. See MIPS_SCRIPTING_PLAN.md and
+//          MIPS_SCRIPTING_TESTPLAN.md.
+//     17.) GCMDS now sends an ACK before the command list, like the other commands that return data. gsc.py
+//          reads GCMDS and needs it to find the start of the list.
+//     18.) New GFREEMEM returns the free RAM in bytes, the space between the heap and the stack plus freed
+//          heap blocks.
+//     19.) ArduinoThread: the thread limit is 20, was 15, for the script threads. ThreadController::remove()
+//          read empty thread slots without checking for NULL and could crash; it was never called before
+//          SCRIPTFREE.
 //
 //  Next version
 //      3.) Added Command string function (not yet implemented)

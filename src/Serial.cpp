@@ -1857,6 +1857,10 @@ void GetCommands(void)
 {
   CommandList *start = &CmdList;
 
+  // ACK first, like the other commands that return data. The script compiler (gsc.py --upload)
+  // reads GCMDS and needs the ACK to find the start of the list.
+  SendACKonly;
+  if(SerialMute) return;
   // Loop through the commands array and send all the command tokens
   while(true)
   {

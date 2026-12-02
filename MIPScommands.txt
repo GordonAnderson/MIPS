@@ -1056,6 +1056,27 @@ HV module commands
   GHVPSNCAL         Reports a negative channel slope and offset DAC parameters
   SHVPSNCAL         Sets a negative channel slope and offset DAC parameters
 
+Scripting commands, see the scripting chapter of the MIPS manual. Scripts are compiled on the PC
+with gsc.py. A slot's memory is allocated when a script is loaded into it, SCRIPTFREE releases it.
+Start, stop and timing use the thread commands: STHRDENA,Script0,TRUE and STHRDINT,Script0,mS.
+
+  SCRIPTLOAD        Load a compiled script, slot,hex[,hash]. The slot is left stopped
+  SCRIPTAPPEND      Write part of a script, slot,offset,hex. Finish with SCRIPTCOMMIT
+  SCRIPTCOMMIT      Finish a script sent with SCRIPTAPPEND, slot,total bytes[,hash]
+  GSCRIPTLIMITS     Returns slots,max bytes per slot,stack size,variables,max syscalls
+  GSYSCALLS         Returns count,hash then index,name,argc,int|float per syscall
+  GSCRIPTST         Returns a slot's loaded (TRUE|FALSE),last VM status (1 = finished OK)
+  GSCRIPTVAR        Returns a script variable as int,float, slot,variable
+  GSCRIPTERR        Returns NAKed command count,last error code,last NAKed command for a slot
+  SCRIPTSTOP        Stop all scripts
+  SCRIPTFREE        Stop a slot's script and release its memory, slot
+  SCRIPTSAVE        Save a slot's script and interval to the SD card, SCRIPT<slot>.BIN
+  SCRIPTRESTORE     Load a slot's script from the SD card, left stopped
+  SCRIPTERASE       Delete a slot's saved script and autorun from the SD card
+  SAUTORUN          Load and start a slot's saved script at power up, slot,TRUE|FALSE. Hold the knob at power up to skip
+  GAUTORUN          Returns TRUE if the slot's saved script runs at power up
+  GFREEMEM          Returns the free RAM in bytes, between the heap and stack plus freed heap blocks
+
 QUAD mass calibration table commands. Work on any QUAD module revision; all of these
 NAK with error 2 if no QUAD module is present on the selected board. Module is 1 or 2.
 
