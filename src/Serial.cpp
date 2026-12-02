@@ -2748,6 +2748,7 @@ char *MacroBuildList(const char *current)
       MacroList += entry.name();
       MacroList.remove(MacroList.lastIndexOf(".MAC"));
     }
+    entry.close();   // Frees the SdFile openNextFile() allocated, it leaked RAM per file
   }
   root.close();
   return (char *)MacroList.c_str();
@@ -2779,6 +2780,7 @@ void MacroList(void)
       FileName.remove(FileName.lastIndexOf(".MAC"));
       if (!SerialMute) serial->println(FileName);
     }
+    entry.close();   // Frees the SdFile openNextFile() allocated, it leaked RAM per file
   }
   if (!SerialMute) serial->println("End of macro file list.");
   root.close();

@@ -488,6 +488,12 @@ void ListFiles(void)
     serial->print(entry.name());
     serial->print(", ");
     serial->println(entry.size());
+    {
+      // Each openNextFile() allocates a 48 byte SdFile, close() frees it. Without it DIR lost
+      // 48 bytes of RAM per file listed, every call.
+      AtomicBlock< Atomic_RestoreState > a_Block;
+      entry.close();
+    }
   }
     {
       AtomicBlock< Atomic_RestoreState > a_Block;
@@ -639,6 +645,7 @@ void rm(File dir, String tempPath) {
         }
 
       }
+      entry.close();   // Frees the SdFile openNextFile() allocated, it leaked RAM per entry
     } 
     else {
       // break out of recursion

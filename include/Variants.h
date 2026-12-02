@@ -30,7 +30,7 @@
 // its backlight only, with no SPI display writes. With main power off, unpowered modules can load
 // the shared SPI clock line so display writes fail and the screen goes blank or garbled. When false
 // the "MIPS power is off" message is drawn as before. Does not add a letter to the version.
-#define PowerOffBlankDisplay  true
+#define PowerOffBlankDisplay  false
 
 #include "Errors.h"
 #include "DIO.h"

@@ -92,7 +92,38 @@ Notes:
 - On the bare Due the front panel button pin floats, and with the display off its interrupt prints
   `Button pressed.` at random. Not related to scripting; the test scripts filter it.
 
-## Hardware tests still to run (need a MIPS)
+## Hardware tests, MIPS with SD card (December 2, 2026)
+
+System: 1.269-dev release build (`dueUSB`), two RF driver channels, two DC bias boards (8 channels),
+one ESI channel, SD card. Test values kept at 5 V or less, all outputs back to 0 afterwards. Scripts
+`hw1.py` to `hw3.py` in the session scratchpad.
+
+| Test | Result |
+|---|---|
+| SCRIPTSAVE, SCRIPTFREE, SCRIPTRESTORE | Restored loaded and stopped, interval 200 from the file, runs 5 times a second when enabled; free RAM back to baseline after SCRIPTFREE |
+| SCRIPTERASE then SCRIPTRESTORE | NAK 105, the loaded script stays in RAM |
+| SAUTORUN with no saved file | NAK |
+| Stale script (syscall hash changed in the file, written with GET/PUT) | SCRIPTRESTORE NAK 2, no slot allocated |
+| File with a bad header | SCRIPTRESTORE NAK 121 |
+| Autorun after a reset, slot 0 good, slot 1 stale | Slot 0 loaded and running at its saved 200 ms; slot 1 not loaded, "Script autorun failed" logged |
+| Main power cycled, autorun on (slot 0, 500 ms) | Slot 0 loaded and running at 500 ms, no log error. The controller stays on USB power, so MIPS restarts in software when main power returns; autorun runs in that start up |
+| Main power cycled holding the knob (released when asked, the start up screen waits for it) | No script loaded, no script thread, "Script autorun skipped, knob held at power up" logged, autorun still set for the next power up |
+| Table mode, script setting DC bias 2 every 10 ms | Script paused while the table was armed and while it ran, resumed after; table 2.01 s with and without the script |
+| Syscalls against the host commands | dcb_write/dcb_read, GDCBV (once settled), rf_vpp_p/n, esi_read/current, adc_read, dio_read, dio_write all match; no NAKs |
+| Free RAM, all modules, two slots loaded | 36,295 bytes |
+| Soak, 30 min: slot 0 every 10 ms (SDCB 1 at 0 to 4.9 V, GDCB, GESIKNEE line command), slot 1 every 50 ms (readback syscalls), host SDCB/GDCB 2 pairs, a third sent in two pieces | 3,694 host pairs, 0 wrong; 180,185 and 36,032 script runs, 0 NAKs; no reset; free RAM unchanged (37,303). The host rate was low because the test's reply wait timed out on values not ending in 0; every reply was still checked |
+
+Found and fixed: `DIR` lost 48 bytes of RAM per file listed on every call (480 bytes with 10 files),
+as did `MLIST`, the front panel macro list and the recursive delete; each directory entry is now
+closed (revision note 20). Seen, not scripting related: commands sent in the first second after a
+table's `TBLCMPLT` are answered together about 1 s later (table mode exit), none are lost.
+QSCAN not tested: no QUAD on this system; QSCAN blocks the main loop like a table, so scripts pause
+the same way.
+
+## Hardware test procedures
+
+Done on December 2, 2026 (results above) except QSCAN (no QUAD on that system) and the multi-hour
+run (item 7, a 30 minute soak was run).
 
 1. **SD save and restore.** Load a script, `STHRDINT,Script0,200`, `SCRIPTSAVE,0`, `SCRIPTFREE,0`,
    `SCRIPTRESTORE,0`: loaded and stopped, `THREADS` shows interval 200; it runs after `STHRDENA`.

@@ -1611,6 +1611,11 @@
 //     19.) ArduinoThread: the thread limit is 20, was 15, for the script threads. ThreadController::remove()
 //          read empty thread slots without checking for NULL and could crash; it was never called before
 //          SCRIPTFREE.
+//     20.) SD card listings leaked RAM. Each openNextFile() allocates a 48 byte SdFile that close() frees, and
+//          DIR, MLIST, the front panel macro list and the recursive delete never closed their entries: DIR lost
+//          48 bytes per file listed, every call (480 bytes per DIR with 10 files on the card, found testing
+//          scripting on a MIPS, December 2, 2026), so a host listing the card often would run out of memory.
+//          Each entry is now closed; 5 DIR and 5 MLIST calls leave free RAM unchanged.
 //
 //  Next version
 //      3.) Added Command string function (not yet implemented)
