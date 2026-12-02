@@ -143,6 +143,17 @@ ESIadc          *esiadc = NULL;
 #define HVNEG_OFF   AD5625(esidata->DACadr,3,0)
 #define HVNEG_ON    AD5625(esidata->DACadr,3,65535)
 
+// Sets the HV relay of a module's channel (0 or 1). The relays are driven by DAC outputs 2
+// (HVPOS) and 3 (HVNEG). Channel 0 uses HVPOS and channel 1 HVNEG, except Rev 7 where they are
+// swapped. Uses the module's own DAC address, the caller selects the board. ESI_loop, the
+// level detector gate and the gate off code all use this, so they agree on the mapping.
+static void ESIhvRelay(ESIdata *e, int ch, bool on)
+{
+  int dacch = 2 + (ch & 1);
+  if(e->Rev == 7) dacch = 3 - (ch & 1);
+  AD5625(e->DACadr, dacch, on ? 65535 : 0);
+}
+
 extern DialogBoxEntry ESIentriesLimits[];
 extern DialogBoxEntry ESIentriesLimitsR3[];
 
@@ -258,7 +269,7 @@ void ESILevelDet(void)
         LEDstate |=  (1 << ch);
         int cb=SelectedBoard();
         SelectBoard(brd);
-        AD5625(ESIarray[brd]->DACadr,2+ch,65535); 
+        ESIhvRelay(ESIarray[brd],ch,true);
         delayMicroseconds(1000);
         if(cb != brd) SelectBoard(cb);
       }
@@ -267,7 +278,7 @@ void ESILevelDet(void)
         LEDstate &=  ~(1  << ch);
         int cb=SelectedBoard();
         SelectBoard(brd);
-        AD5625(ESIarray[brd]->DACadr,2+ch,0);
+        ESIhvRelay(ESIarray[brd],ch,false);
         delayMicroseconds(1000);
         if(cb != brd) SelectBoard(cb);   
       }
@@ -530,20 +541,24 @@ void ESIgateChangeProcess(bool gate, int chan)
   else
   {
     // If channel is enabled that make sure relay is on
+    // chan 1 and 3 are the positive channels, 2 and 4 the negative (board A, board B)
     int brd = ESIchannel2board(chan);
-    if(brd > -1)
+    int ch  = (chan-1) & 1;
+    if((brd > -1) && (ESIarray[brd] != NULL))
     {
-      if(ESIarray[brd]->ESIchan[chan-1].Enable)
+      if(ESIarray[brd]->ESIchan[ch].Enable)
       {
+        int cb = SelectedBoard();
         SelectBoard(brd);
-        if(chan == 1) HVPOS_ON;
-        else HVNEG_ON;
+        ESIhvRelay(ESIarray[brd],ch,true);
+        SelectBoard(cb);
       }
     }
   }
   // If any channels are enabled then keep LED in override mode.
-  for(int brd=0;brd<1;brd++)
+  for(int brd=0;brd<MAXESI;brd++)
   {
+    if(ESIarray[brd] == NULL) continue;
     for(int ch=0;ch<2;ch++)
     {
       if(ESIarray[brd]->EnableGatting[ch]) return;
@@ -885,7 +900,11 @@ void ESI_loop(void)
       if(ESIarray[b]->VoltageSetpoint != SetpointsR3[b])
       {
         // Update SetpointR3
-        if(Setpoints[b][0] != 0) SetpointsR3[b] = Setpoints[b][0];   // != could be the bug, should be >= 0, not sure?
+        // Setpoints[b][0] is the positive supply's ramp value (0 or above) and Setpoints[b][1] the
+        // negative supply's (0 or below), so the output is the positive value while it is above
+        // zero, else the negative value. != 0 is correct, >= 0 would always pick the positive
+        // supply and a negative output would read 0.
+        if(Setpoints[b][0] != 0) SetpointsR3[b] = Setpoints[b][0];
         else SetpointsR3[b] = Setpoints[b][1];
       }
       ESIarray[b]->ESIchan[0].Enable = ESIarray[b]->Enable;
@@ -938,33 +957,10 @@ void ESI_loop(void)
       // If disabled drive setpoint to 0, else ramp it to value
       for(c=0;c<2;c++)
       {
-        if(((ESIarray[b]->Rev == 4)||(ESIarray[b]->Rev == 9)) && (Enable[b][c] != ESIarray[b]->ESIchan[c].Enable))
+        // Revs 4, 7 and 9 have HV relays, they follow the channel enable
+        if(((ESIarray[b]->Rev == 4)||(ESIarray[b]->Rev == 7)||(ESIarray[b]->Rev == 9)) && (Enable[b][c] != ESIarray[b]->ESIchan[c].Enable))
         {
-          if(c==0)
-          {
-             if(ESIarray[b]->ESIchan[c].Enable) HVPOS_ON;
-             else HVPOS_OFF;
-          }
-          else
-          {
-             if(ESIarray[b]->ESIchan[c].Enable) HVNEG_ON;
-             else HVNEG_OFF;
-          }
-          Enable[b][c] = ESIarray[b]->ESIchan[c].Enable;
-          ESILevelDetISR();
-        }
-        if((ESIarray[b]->Rev == 7) && (Enable[b][c] != ESIarray[b]->ESIchan[c].Enable))
-        {
-          if(c==1)
-          {
-             if(ESIarray[b]->ESIchan[c].Enable) HVPOS_ON;
-             else HVPOS_OFF;
-          }
-          else
-          {
-             if(ESIarray[b]->ESIchan[c].Enable) HVNEG_ON;
-             else HVNEG_OFF;
-          }
+          ESIhvRelay(ESIarray[b],c,ESIarray[b]->ESIchan[c].Enable);
           Enable[b][c] = ESIarray[b]->ESIchan[c].Enable;
           ESILevelDetISR();
         }
@@ -1490,10 +1486,11 @@ void SetESIgate(char *channel, char *state)
   if(brd == -1) BADARG;
   token = state;
   if((token != "TRUE") && (token != "FALSE")) BADARG;
-  if(token == "TRUE") ESIarray[brd]->EnableGatting[ch-1] = true;
-  else ESIarray[brd]->EnableGatting[ch-1] = false;
+  // Channels 3 and 4 are board B's channels 1 and 2
+  if(token == "TRUE") ESIarray[brd]->EnableGatting[(ch-1)&1] = true;
+  else ESIarray[brd]->EnableGatting[(ch-1)&1] = false;
   ESIgate = esi.EnableGatting[ESIchannel-1] = esidata->EnableGatting[ESIchannel-1];
-  ESIgateChangeProcess(ESIarray[brd]->EnableGatting[ch-1],ch);
+  ESIgateChangeProcess(ESIarray[brd]->EnableGatting[(ch-1)&1],ch);
   SendACK;
 }
 
@@ -1504,7 +1501,7 @@ void GetESIgate(int channel)
   if(brd == -1) BADARG;
   SendACKonly;
   if(SerialMute) return;
-  if(ESIarray[brd]->EnableGatting[channel-1] == true) serial->println("TRUE");
+  if(ESIarray[brd]->EnableGatting[(channel-1)&1] == true) serial->println("TRUE");
   else serial->println("FALSE");
 }
 
