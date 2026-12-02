@@ -153,6 +153,12 @@ const Commands  CmdArray[] = 	{
   {"STHRDINT", CMDfunctionStr, 2, (char *)SetThreadInterval},  // Set thread run interval in mS, name, interval (1 to 10000)
   {"RUNNOW", CMDfunctionStr, 1, (char *)RunThreadNow},         // Run the thread defined by name, now
   {"THRDRESTART", CMDfunction, 0, (char *)RestartAllThreads},  // Restart all threads
+  // The GAACE_Core thread command names, so hosts (the MIPS app's device script dialog) use the
+  // same commands on MIPS and on GAACE_Core devices such as the gateway
+  {"STENA", CMDfunctionStr, 2, (char *)SetThreadEnable},       // Set thread enable, name, TRUE|FALSE (or 1|0). Same as STHRDENA
+  {"GTENA", CMDfunctionStr, 1, (char *)GetThreadEnable},       // Returns thread enable, TRUE or FALSE, name
+  {"STINT", CMDfunctionStr, 2, (char *)SetThreadInterval},     // Set thread run interval in mS, name, interval (0 to 10000). Same as STHRDINT
+  {"GTINT", CMDfunctionStr, 1, (char *)GetThreadInterval},     // Returns thread run interval in mS, name
   {"SDEVADD", CMDfunctionStr, 2, (char *)DefineDeviceAddress}, // Set device board and address
   {"RDEV", CMDfunction, 1, (char *)ReportAD7998},              // Read the ADC channel value, AD7998 device
   {"RDEV2", CMDfunction, 1, (char *)ReportAD7994},             // Read the ADC channel value, AD7994 device
@@ -1817,13 +1823,37 @@ void SetThreadEnable(char *name, char *state)
 {
   Thread *t;
 
-  if ((strcmp(state, "TRUE") !=0) && (strcmp(state, "FALSE") != 0)) BADARG;
+  bool   ena;
+
+  // TRUE or FALSE, any case, or 1 or 0, as GAACE_Core's STENA accepts
+  if ((strcasecmp(state, "TRUE") == 0) || (strcmp(state, "1") == 0)) ena = true;
+  else if ((strcasecmp(state, "FALSE") == 0) || (strcmp(state, "0") == 0)) ena = false;
+  else BADARG;
   // Find thread by name
   t = control.get(name);
   if (t == NULL) BADARG;
   SendACK;
-  if (strcmp(state, "TRUE") == 0) t->enabled = true;
-  else t->enabled = false;
+  t->enabled = ena;
+}
+
+// GTENA,name: returns the thread's enable state, TRUE or FALSE
+void GetThreadEnable(char *name)
+{
+  Thread *t = control.get(name);
+  if (t == NULL) BADARG;
+  SendACKonly;
+  if (SerialMute) return;
+  serial->println(t->enabled ? "TRUE" : "FALSE");
+}
+
+// GTINT,name: returns the thread's run interval in mS
+void GetThreadInterval(char *name)
+{
+  Thread *t = control.get(name);
+  if (t == NULL) BADARG;
+  SendACKonly;
+  if (SerialMute) return;
+  serial->println(t->getInterval());
 }
 
 void RunThreadNow(char *name)

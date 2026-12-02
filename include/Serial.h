@@ -147,6 +147,8 @@ void RunThreadNow(char *name);
 void ThreadDetails(char *name);
 void RestartAllThreads(void);
 void SetThreadInterval(char *name, char *interval);
+void GetThreadEnable(char *name);
+void GetThreadInterval(char *name);
 void ListThreads(void);
 void SerialInit(void);
 char *GetToken(bool ReturnComma);

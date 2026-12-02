@@ -19,6 +19,7 @@ and sends the script with `SCRIPTLOAD`, or `SCRIPTAPPEND` chunks and `SCRIPTCOMM
 | `SCRIPTLOAD,<slot>,<hex>[,<hash>]` | Load a compiled script; allocates the slot on first use. Left stopped. |
 | `SCRIPTAPPEND,<slot>,<offset>,<hex>` / `SCRIPTCOMMIT,<slot>,<bytes>[,<hash>]` | Chunked load. |
 | `STHRDENA,Script0,TRUE\|FALSE` | Start or stop slot 0 (`Script1` for slot 1). |
+| `STENA,Script0,TRUE\|FALSE` / `GTENA,Script0` / `STINT,Script0,<ms>` / `GTINT,Script0` | The GAACE_Core names, as on the gateway (the MIPS app's device script dialog uses them): start or stop, running state (TRUE or FALSE), interval. |
 | `STHRDINT,Script0,<ms>` | Run interval, 1 to 10000 ms (default 1000). |
 | `RUNNOW,Script0` | Run once now (thread must be enabled). |
 | `SCRIPTSTOP` | Stop all scripts. |
@@ -48,10 +49,11 @@ Syscalls (ids are fixed, new ones are only added at the end):
 | 1 | `adc_read(ch)` | controller ADC 0 to 3, counts |
 | 2 | `dio_read(ch)` | DIO 0 to 23 = A to X (inputs 16 to 23 = Q to X), 0 or 1 |
 | 3 | `dio_write(ch, level)` | output 0 to 15 = A to P; 1 if set |
-| 4 | `dcb_read(ch)` | DC bias readback, V (float) |
+| 4 | `dcb_read(ch)` | DC bias setpoint, V (float), as GDCB. For the readback use `cmdf("GDCBV", ch)` |
 | 5 / 6 | `rf_vpp_p(ch)` / `rf_vpp_n(ch)` | RF level, Vp-p (float) |
 | 7 / 8 | `esi_read(ch)` / `esi_current(ch)` | ESI readback V / current mA (float) |
 | 9 / 10 | `print_int(v)` / `print_float(v)` | prints `SCRIPT<slot>,<value>` to the host |
+| 11 | `dcb_write(ch, v)` | sets the DC bias setpoint, V, as SDCB; 1 if set, 0 if NAKed. `v` may be an int or a float |
 
 `print_float` expects a float value (a float variable or expression). Each `cmd()` or readback
 syscall takes about 0.25 ms (the command runs and its reply is converted), so a script with 50 of

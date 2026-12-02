@@ -199,7 +199,7 @@ uint32_t BrightTime = 0;
 #define TestModev ""
 #endif
 
-const char Version[] PROGMEM = "Version 1.269" DCBswitchCodev DCBanalogv DCBcurrentv FAIMSFBvf FAIMSvf HOFAIMSvf HVPSv DMSDMSMBv HVPSinterfacev TestModev ",Oct 30,2026";
+const char Version[] PROGMEM = "Version 1.269" DCBswitchCodev DCBanalogv DCBcurrentv FAIMSFBvf FAIMSvf HOFAIMSvf HVPSv DMSDMSMBv HVPSinterfacev TestModev ",Oct 30,2026-dev";
 
 // ThreadController that will control all threads
 ThreadController control = ThreadController(); 

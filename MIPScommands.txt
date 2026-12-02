@@ -54,6 +54,12 @@ General commands
   STHRDINT          Set thread run interval in mS, name, interval (1 to 10000)
   RUNNOW            Run the thread defined by name, now
   THRDRESTART       Restart all threads
+                    The GAACE_Core thread command names, so hosts (the MIPS app's device script dialog) use the
+                    same commands on MIPS and on GAACE_Core devices such as the gateway
+  STENA             Set thread enable, name, TRUE|FALSE (or 1|0). Same as STHRDENA
+  GTENA             Returns thread enable, TRUE or FALSE, name
+  STINT             Set thread run interval in mS, name, interval (0 to 10000). Same as STHRDINT
+  GTINT             Returns thread run interval in mS, name
   SDEVADD           Set device board and address
   RDEV              Read the ADC channel value, AD7998 device
   RDEV2             Read the ADC channel value, AD7994 device

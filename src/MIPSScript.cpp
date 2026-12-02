@@ -345,10 +345,28 @@ static int32_t sys_dio_write(int32_t *args, uint8_t argc)
   return sysCommand(&c, "SDIO", argText, false);
 }
 
+// DC bias channel setpoint, volts (GDCB). The readback is GDCBV, use cmdf("GDCBV", ch)
 static int32_t sys_dcb_read(int32_t *args, uint8_t argc)
 {
   static const Commands *c = NULL;
-  return sysChannel(&c, "GDCBV", args[0], true);
+  return sysChannel(&c, "GDCB", args[0], true);
+}
+
+// Sets a DC bias channel setpoint, volts (SDCB). Returns 1 if set, 0 if NAKed.
+// Syscall arguments carry no type, so an int value (dcb_write(1, 5)) arrives as an int bit pattern.
+// A real voltage is never a denormal or NaN, so a float exponent of all zeros or all ones means
+// an int: ints from -8388608 to 8388607 all fall there.
+static int32_t sys_dcb_write(int32_t *args, uint8_t argc)
+{
+  static const Commands *c = NULL;
+  uint32_t bits = (uint32_t)args[1];
+  uint32_t exponent = (bits >> 23) & 0xFF;
+  float    v;
+  if ((exponent == 0) || (exponent == 0xFF)) v = (float)args[1];
+  else memcpy(&v, &args[1], sizeof(v));
+  char argText[32];
+  sprintf(argText, ",%d,%.7g", (int)args[0], (double)v);
+  return sysCommand(&c, "SDCB", argText, false);
 }
 
 static int32_t sys_rf_vpp_p(int32_t *args, uint8_t argc)
@@ -404,13 +422,14 @@ static const GS::SyscallDesc syscallTable[] =
   {"adc_read",    sys_adc_read,    1, false},   // 1  controller ADC channel 0 to 3, counts
   {"dio_read",    sys_dio_read,    1, false},   // 2  digital IO 0 to 23 (A to X), 0 or 1
   {"dio_write",   sys_dio_write,   2, false},   // 3  digital output 0 to 15 (A to P), level
-  {"dcb_read",    sys_dcb_read,    1, true },   // 4  DC bias channel readback, volts
+  {"dcb_read",    sys_dcb_read,    1, true },   // 4  DC bias channel setpoint, volts
   {"rf_vpp_p",    sys_rf_vpp_p,    1, true },   // 5  RF channel positive phase level, Vp-p
   {"rf_vpp_n",    sys_rf_vpp_n,    1, true },   // 6  RF channel negative phase level, Vp-p
   {"esi_read",    sys_esi_read,    1, true },   // 7  ESI channel readback, volts
   {"esi_current", sys_esi_current, 1, true },   // 8  ESI channel current, mA
   {"print_int",   sys_print_int,   1, false},   // 9  print SCRIPT<slot>,<int> to the host
   {"print_float", sys_print_float, 1, false},   // 10 print SCRIPT<slot>,<float> to the host
+  {"dcb_write",   sys_dcb_write,   2, false},   // 11 set DC bias channel setpoint, ch,volts. 1 if set
 };
 #define NUM_SYSCALLS ((uint8_t)(sizeof(syscallTable) / sizeof(syscallTable[0])))
 
