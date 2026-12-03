@@ -112,6 +112,7 @@ one ESI channel, SD card. Test values kept at 5 V or less, all outputs back to 0
 | Syscalls against the host commands | dcb_write/dcb_read, GDCBV (once settled), rf_vpp_p/n, esi_read/current, adc_read, dio_read, dio_write all match; no NAKs |
 | Free RAM, all modules, two slots loaded | 36,295 bytes |
 | Soak, 30 min: slot 0 every 10 ms (SDCB 1 at 0 to 4.9 V, GDCB, GESIKNEE line command), slot 1 every 50 ms (readback syscalls), host SDCB/GDCB 2 pairs, a third sent in two pieces | 3,694 host pairs, 0 wrong; 180,185 and 36,032 script runs, 0 NAKs; no reset; free RAM unchanged (37,303). The host rate was low because the test's reply wait timed out on values not ending in 0; every reply was still checked |
+| Soak, 3 hours, same scripts and host traffic, test reply wait fixed | 527,557 host pairs (about 49 per second), 0 wrong; 1,075,986 and 215,404 script runs, 0 NAKs; no reset (up 181.6 min, TWI resets 0); free RAM unchanged (37,303); all DC bias outputs 0 and autorun FALSE afterwards |
 
 Found and fixed: `DIR` lost 48 bytes of RAM per file listed on every call (480 bytes with 10 files),
 as did `MLIST`, the front panel macro list and the recursive delete; each directory entry is now
@@ -122,8 +123,8 @@ the same way.
 
 ## Hardware test procedures
 
-Done on December 2, 2026 (results above) except QSCAN (no QUAD on that system) and the multi-hour
-run (item 7, a 30 minute soak was run).
+Done on December 2, 2026 (results above) except QSCAN (no QUAD on that system). Item 7 was a 3 hour
+soak.
 
 1. **SD save and restore.** Load a script, `STHRDINT,Script0,200`, `SCRIPTSAVE,0`, `SCRIPTFREE,0`,
    `SCRIPTRESTORE,0`: loaded and stopped, `THREADS` shows interval 200; it runs after `STHRDENA`.
