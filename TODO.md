@@ -5,7 +5,8 @@
 - [ ] Check RF driver 2
 
 ## Functional tests
-- [ ] Lab test the 2026-12-01 dev fixes on a MIPS with an SD card: SAVEMOD/LOADMOD (name match, FORCE, NAK 137), SAVEALL/LOADALL (board B, skipped modules, single ACK), NAK 138 on a full card, ESI gating on board B (channels 3, 4), and gating on a Rev 7 ESI (relay mapping changed). Tested only on the simulated Due without a card
+- [ ] Lab test the rest of the 2026-12-01 dev fixes: LOADMOD with FORCE and LOADALL (they write module EEPROM, not run on the calibrated test MIPS), board B (SAVEMOD/SAVEALL/LOADALL; the test MIPS has no modules on board B), NAK 138 on a full card, ESI gating on board B (channels 3, 4) and on a Rev 7 ESI (relay mapping changed). The read-only part passed on 2026-12-02, see Done
+- [ ] Scripting: test the script pause during QSCAN on a MIPS with an RF QUAD (`MIPS_SCRIPTING_TESTPLAN.md`, item 5)
 - [ ] Fully test the platformIO version of MIPS
 
 ## Refactoring
@@ -35,14 +36,17 @@
 - [ ] Audit #include order and remove redundant includes now that files are .cpp
 
 ## Documentation
+- [ ] Review the scripting chapter draft (Doc/MIPS_Manual_Rev4.6_scripting_draft.docx: chapter 21, Appendix A.14, section 2.4 bullet, revision note) and merge it into Rev 4.6 or start Rev 4.7 with it
 - [ ] Document the Variants.h flag combinations that are actually tested/supported
 
 ## Done
+- [X] Lab test, read only part, on a MIPS with an SD card (2026-12-02; RF driver, DC bias and ESI on board A): SAVEMOD writes a file identical to the EEPROM; a bad address, board C or a FORCE option NAKs with error 2. SAVEALL saves the three modules, skips board B (board select not in use), and sends one ACK. LOADMOD NAKs before writing: an RF driver file onto the DC bias module gives error 137, a missing file 105, a bad address or option 2; every module EEPROM was read back unchanged. Note: SAVEALL overwrites earlier backups with the same names on the card (the test restored them)
+- [X] Scripting (dev, 1.269): built, bench and hardware tested, 3 hour soak, manual example tested (`MIPS_SCRIPTING_TESTPLAN.md`)
 - [X] ESI.cpp `ESI_loop` `if(Setpoints[b][0] != 0)` flagged as suspect: the code is correct (the positive supply's value is 0 or above, `>= 0` would always pick it), the comment now explains it (2026-12-01)
 - [X] ESI.cpp `GetESIchannelMin` returns 0 on two-channel modules, so on the negative channel GHVMIN (0) is above GHVMAX (the negative limit): kept as is for host compatibility, described in manual Rev 4.6 (2026-12-01)
 - [X] ESI.cpp HV relay mapping: `ESI_loop` drove Rev 7's first channel on HVNEG but the gate interrupt and gate-off code used HVPOS, and gate off used the dialog module's DAC address. One helper, `ESIhvRelay()`, now does all three with the module's own DAC address; Revs 4 and 9 unchanged (2026-12-01, dev, lab check listed above)
 - [X] Serial watchdog tested on the Due (2026-12-01): `SSERWD,<s>` resets the USB port (not MIPS) after <s> seconds with no characters; traffic keeps it up. It now times from characters read and restarts the timer when enabled (it could fire early). Note: a host closing the port always resets the USB port (USBportTest, DTR drop), watchdog or not
-- [X] User manual Rev 4.6 (Doc/MIPS_Manual_Rev4.6.docx): LOADMOD FORCE, LOADALL, valid EEPROM addresses, error codes 137 and 138, GHVMAX/GHVMIN on negative channels. PDF and table of contents still to update in Word
+- [X] User manual Rev 4.6 (Doc/MIPS_Manual_Rev4.6.docx): LOADMOD FORCE, LOADALL, valid EEPROM addresses, error codes 137 and 138, GHVMAX/GHVMIN on negative channels. Table of contents updated and PDF made in Word (2026-12-02)
 - [X] ESI.cpp `SaveESIsettings` set `ESIarray[0]->Size` when saving board 1 (fixed: sets `esidata->Size` for either board)
 - [X] ESI.cpp `ESI_ADC_Control` used `ESIarray[b]` without a guard on `b` (fixed: skips `b < 0` or a NULL module)
 - [X] ESI.cpp `ESIgateChangeProcess` only checked board 0 (`brd<1`) (fixed 2026-12-01, dev: checks every board, skips a missing module. Also fixed: `SHVGATE`/`GHVGATE` and the gate-off relay code indexed past the 2 entry arrays for channels 3 and 4)
