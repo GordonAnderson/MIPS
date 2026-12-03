@@ -113,6 +113,7 @@ one ESI channel, SD card. Test values kept at 5 V or less, all outputs back to 0
 | Free RAM, all modules, two slots loaded | 36,295 bytes |
 | Soak, 30 min: slot 0 every 10 ms (SDCB 1 at 0 to 4.9 V, GDCB, GESIKNEE line command), slot 1 every 50 ms (readback syscalls), host SDCB/GDCB 2 pairs, a third sent in two pieces | 3,694 host pairs, 0 wrong; 180,185 and 36,032 script runs, 0 NAKs; no reset; free RAM unchanged (37,303). The host rate was low because the test's reply wait timed out on values not ending in 0; every reply was still checked |
 | Soak, 3 hours, same scripts and host traffic, test reply wait fixed | 527,557 host pairs (about 49 per second), 0 wrong; 1,075,986 and 215,404 script runs, 0 NAKs; no reset (up 181.6 min, TWI resets 0); free RAM unchanged (37,303); all DC bias outputs 0 and autorun FALSE afterwards |
+| Manual example (chapter 21.7, `dcbwatch.gs`), loaded with `gsc.py --upload`, every 100 ms | As written (10 V threshold): 98 bytes, single SCRIPTLOAD; `SCRIPT0,100`, `200`, `300` about 10 s apart; output A off at 0 V and 5 V; no NAKs, status 1. Copy with a 3.0 V threshold (test values kept at 5 V or less): output A off at 0 V and 2 V, on at 4 V and 5 V. A `SCRIPT0,<n>` line can arrive before a command's reply, so host programs skip lines starting with `SCRIPT` (added to the manual) |
 
 Found and fixed: `DIR` lost 48 bytes of RAM per file listed on every call (480 bytes with 10 files),
 as did `MLIST`, the front panel macro list and the recursive delete; each directory entry is now
