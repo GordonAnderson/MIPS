@@ -6,7 +6,7 @@
 
 ## Functional tests
 - [ ] Lab test the rest of the 2026-12-01 dev fixes: LOADMOD with FORCE and LOADALL (they write module EEPROM, not run on the calibrated test MIPS), board B (SAVEMOD/SAVEALL/LOADALL; the test MIPS has no modules on board B), NAK 138 on a full card, ESI gating on board B (channels 3, 4) and on a Rev 7 ESI (relay mapping changed). The read-only part passed on 2026-12-02, see Done
-- [ ] Scripting: test the script pause during QSCAN on a MIPS with an RF QUAD (`MIPS_SCRIPTING_TESTPLAN.md`, item 5)
+- [ ] Scripting: test the script pause during QSCAN on a MIPS with an RF QUAD. Procedure and ready-to-run script: `MIPS_SCRIPTING_TESTPLAN.md`, "QSCAN pause test: handoff" (`tools/scripttest/qscan_pause.py`)
 - [ ] Fully test the platformIO version of MIPS
 
 ## Refactoring

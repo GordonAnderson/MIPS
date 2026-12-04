@@ -124,7 +124,7 @@ the same way.
 
 ## Hardware test procedures
 
-Done on December 2, 2026 (results above) except QSCAN (no QUAD on that system). Item 7 was a 3 hour
+Done on December 2, 2026 (results above) except QSCAN (no QUAD on that system; see "QSCAN pause test: handoff" below). Item 7 was a 3 hour
 soak.
 
 1. **SD save and restore.** Load a script, `STHRDINT,Script0,200`, `SCRIPTSAVE,0`, `SCRIPTFREE,0`,
@@ -142,3 +142,58 @@ soak.
 6. **Real modules.** `dcb_read`, `rf_vpp_p/n`, `esi_read/current`, `dio_write` and `adc_read` against
    the host commands on a full system; `GFREEMEM` with all modules installed and two slots loaded.
 7. **Long run.** Two scripts running for several hours alongside the host application.
+
+## QSCAN pause test: handoff
+
+The one hardware test still open (item 5, QUAD scan half). It needs a MIPS with an RF QUAD module, not a
+working mass spectrometer: no vacuum, ion signal or tuned rods. Everything needed is in this repo and
+GAACE_Script; nothing depends on an earlier session.
+
+**Set up the PC.** Clone GAACE_Script next to this repo (`../GAACE_Script`, the compiler is
+`../GAACE_Script/tools/gsc.py`; or set `GSC=/path/to/gsc.py`). Install pyserial (`pip install pyserial`;
+if Python reports that the `serial` module is not pyserial, `pip uninstall serial` first). Build and load
+the `dev` branch, `dueUSB` environment (1.269-dev, `GVER` ends in `-dev`). Close every other program that
+has the MIPS port open.
+
+**Before enabling RF, ask the operator** what load is connected (RF head with or without rods) and what
+RF level and m/z range are safe. The test never turns the RF on; the operator does (`SRFAENA,<module>,ON`).
+Keep the scan short (about 1 to 5 s) and at a low m/z.
+
+**What QSCAN needs** (`QUADscanGo`, `src/QUADscan.cpp`); otherwise it NAKs and `GERR` says why:
+- the RF QUAD module enabled (error 127) and main power on (error 128);
+- a resolving DC source: always there on a Rev 3 QUAD; a Rev 1 or 2 QUAD needs its resolving DC assigned to a
+  DC bias channel;
+- start, stop and step that give a valid scan inside the SRFAMZMIN/SRFAMZMAX limits (error 129), not too many
+  points, and inside the mass calibration table.
+
+**Run it** from `tools/scripttest`:
+
+```
+python3 qscan_pause.py <port> <module> <start m/z> <stop m/z> [step, default 1] [dwell ms, default 10]
+python3 qscan_pause.py /dev/cu.usbmodem13201 1 100 200 1 10      # 101 points, about 1 to 2 s
+```
+
+The script reads and later restores the QUAD scan settings (start, stop, step, dwell, number of scans,
+ADC acquire, framing), and refuses to run if script slot 0 is in use. It sets one scan with no acquisition
+and no framing, so QSCAN streams nothing; a `GVER` sent behind it is answered when the scan ends, which
+times the scan. It then:
+1. times a scan with no script running;
+2. loads `qscan_pause.gs` into slot 0 with `gsc.py --upload` and runs it every 10 ms. The script counts its
+   runs (variable 0) and records the longest time between two runs (variable 2);
+3. times a scan with the script running, then reads the variables;
+4. stops and frees slot 0 and restores the scan settings, whatever happened. The RF enable is left as the
+   operator set it.
+
+**Pass criteria** (the script prints PASS or FAIL for each):
+- before the scan the longest gap is under 100 ms (the script runs normally);
+- after the scan the longest gap is at least 80% of the scan time (the script did not run during it);
+- at least 50 runs in the second after the scan (it resumed);
+- the scan time with the script is within 5% (or 100 ms) of the time without it.
+
+Optional, for a Rev 1 or 2 QUAD with a DC bias channel, or any spare DC bias channel: the original form of
+item 5, a script setting that channel every 10 ms (`dcb_write`, 5 V or less), whose value must not change
+during the scan.
+
+**Record the result** in the hardware results table above and tick the item in `TODO.md`. Test helpers:
+`tools/scripttest/mipsio.py` (open with retry, because closing the port resets the MIPS USB port; send,
+read, timed reply).
