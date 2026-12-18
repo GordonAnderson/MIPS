@@ -1616,6 +1616,12 @@
 //          48 bytes per file listed, every call (480 bytes per DIR with 10 files on the card, found testing
 //          scripting on a MIPS, December 2, 2026), so a host listing the card often would run out of memory.
 //          Each entry is now closed; 5 DIR and 5 MLIST calls leave free RAM unchanged.
+//     21.) TWI1SCAN probes only 0x08 to 0x77 and shows the reserved addresses blank, set by
+//          TWI1scanSkipReserved in Variants.h (true; false scans 0x00 to 0x7F as before). The Due Wire
+//          library sends a data byte with every probe, so the old scan sent a general call (0x00) command
+//          to every device that answers one, such as the MCP4725 threshold DAC on the QUADcount board.
+//          Found bringing up QUADcount R1.0 on Wire1, December 17, 2026, where the bus locked with SDA low
+//          from the first address of the scan.
 //
 //  Next version
 //      3.) Added Command string function (not yet implemented)

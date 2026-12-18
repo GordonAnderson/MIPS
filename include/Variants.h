@@ -32,6 +32,13 @@
 // the "MIPS power is off" message is drawn as before. Does not add a letter to the version.
 #define PowerOffBlankDisplay  false
 
+// Set true for TWI1SCAN to probe only the normal I2C addresses, 0x08 to 0x77, and skip the reserved
+// ones (shown blank in the map). 0x00 is the general call: an MCP4725 DAC (QUADcount threshold DAC)
+// and other devices answer it, and the Due Wire library sends a data byte with every probe, so a
+// full scan sends a general call command to every such device. False scans 0x00 to 0x7F as before.
+// Does not add a letter to the version.
+#define TWI1scanSkipReserved  true
+
 #include "Errors.h"
 #include "DIO.h"
 #include "Hardware.h"

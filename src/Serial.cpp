@@ -236,7 +236,7 @@ const Commands  CmdArray[] = 	{
   {"TWI1CMD", CMDfunctionLine, 0, (char *)&TWI1scmd},          // Sends a command to the addressed TWI1 (Wire1) address, TWICMD,add,string.
                                                                // add is decimal, string is \n terminated
   {"TWISCAN", CMDfunction, 1, (char *)TWIscan},                // Scans the selected board address for TWI devices and displays a map (Wire interface)
-  {"TWI1SCAN", CMDfunction, 0, (char *)TWI1scan},              // Scans the selected board address for TWI devices and displays a map (Wire1 interface)
+  {"TWI1SCAN", CMDfunction, 0, (char *)TWI1scan},              // Scans the Wire1 interface for TWI devices and displays a map, 0x08 to 0x77 unless TWI1scanSkipReserved is false
 #if DCBcurrent
   {"CURSCAN", CMDfunction, 0, (char *)curScan},                // Scans the DCbias current monitor bus (soft I2C or Wire1), reports idle SDA/SCL levels and found addresses
 #endif
@@ -1113,7 +1113,8 @@ void TWI1scan(void)
   char sbuf[10];
   int8_t error;
 
-// Scan for TWI addresses
+// Scan for TWI addresses. With TWI1scanSkipReserved (Variants.h) the reserved addresses, 0x00 to
+// 0x07 (0x00 is the general call) and 0x78 to 0x7F, are not probed and print blank.
   Wire1.begin();
   serial->println("TWI address scan, all addresses in hex.");
   for(int i=0;i<8;i++)
@@ -1122,6 +1123,13 @@ void TWI1scan(void)
     serial->print(sbuf);
     for(int j=0;j<16;j++)
     {
+#if TWI1scanSkipReserved
+      if(((i*16 + j) < 0x08) || ((i*16 + j) > 0x77))
+      {
+        serial->print("   ");
+        continue;
+      }
+#endif
       Wire1.beginTransmission(i*16 + j);
       error = Wire1.endTransmission();
       if(error == 0) sprintf(sbuf,"%02x ",i*16 + j);
