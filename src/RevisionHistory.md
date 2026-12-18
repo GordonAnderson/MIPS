@@ -1620,8 +1620,8 @@
 //          TWI1scanSkipReserved in Variants.h (true; false scans 0x00 to 0x7F as before). The Due Wire
 //          library sends a data byte with every probe, so the old scan sent a general call (0x00) command
 //          to every device that answers one, such as the MCP4725 threshold DAC on the QUADcount board.
-//          Found bringing up QUADcount R1.0 on Wire1, December 17, 2026, where the bus locked with SDA low
-//          from the first address of the scan.
+//          Made while bringing up QUADcount R1.0 on Wire1, December 17, 2026. The bus lock-up seen there
+//          (SDA low from the first probe) was not the scan: it was the board's ESD array (D3) holding SDA.
 //
 //  Next version
 //      3.) Added Command string function (not yet implemented)
