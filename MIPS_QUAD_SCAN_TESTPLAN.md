@@ -6,7 +6,7 @@ section 2a for the background and the design reasons behind each item.
 The commands for each data collection mode are in [`MIPS_QUAD_DATA_COLLECTION.md`](MIPS_QUAD_DATA_COLLECTION.md).
 
 **Status of the code under test:** all of it builds under PlatformIO. Parts A–E have **not run on
-hardware** except where a line says "measured". Part F is the earlier external DAQ plan, kept as it
+hardware** except where a line says "measured". Part M (QUADcount source, added December 21, 2026) has not run on hardware either. Part F is the earlier external DAQ plan, kept as it
 was, and is the regression check for the shared scan loop that Part D changes.
 
 ---
@@ -24,6 +24,7 @@ Run the parts in this order. Each part says what to do if it fails; none of them
 | 5 | F | Existing QSCAN, ADC path regression | QUAD module, scope | Shared loop broke: see F.4 |
 | 6 | D | `QSCAN` with the electrometer source | Electrometer wired to LT | `SQSSRC,1,ADC` or `SQSETRG,1,TWI` |
 | 7 | E | `RFAACQ` with the electrometer | Host script | `SQSSRC,1,ADC` |
+| 7a | M | `QSCAN` / `RFAACQ` with the QUADcount source | QUADcount on Wire1 (test pulses, no detector needed until M.13); JP1 on 2–4 for the HW trigger | `SQSSRC,<module>,ELECT` or `ADC` |
 | 8 | I | ADC m/z input with a digital strobe | RF amp module, a signal source on a MIPS ADC input, a pulse source on a digital input | `SRFAMZSTB,<module>,NA` and `SRFAMZADC,<module>,-1,1,0` |
 | 9 | J | m/z limits, `SAVEM,RFA` / `RESTOREM`, set commands recalculate | RF amp module | See each item |
 | 10 | K | Rev 3 readbacks, `CALRFAPS` | Rev 3 module and ±600 V supply, a meter | `GRFAPV` / `GRFAHV` NAK 136: check `GRFARBADR` / `GRFARBBRD` |
@@ -277,6 +278,98 @@ Uses the host script that already drives `RFAACQ` for the ADC. Add `SQSSRC,<modu
 
 ---
 
+## M. `QSCAN` and `RFAACQ` with the QUADcount source
+
+Added December 21, 2026 for the QUADcount source (revision note 22, commit `94600ea`): `SQSSRC,<module>,COUNT`
+reads a QUADcount pulse counter on Wire1 in place of the electrometer. **Compiled, not yet run on hardware.**
+It reuses the electrometer code: the same trigger (`SQSETRG` HW or TWI), timeout (`SQSETMO`), host-driven
+`SQSEINIT` / `RFAACQ` path and timing counters (`GQSESTAT`, `GQSESUM`). So Parts D and E are the model, and this
+part checks what is different. Each point is one QUADcount gate. The streamed value is the gate count (`LAST_RESULT`,
+register 0x10), in the same 4 byte point as the electrometer sum. A point is complete when `COMPLETED` (0x09, 24 bit)
+changes.
+
+**Hardware.** QUADcount R1.0 on the MIPS Wire1 port (AUX1), address 0x28 (JP2 shunts out), with RTL v0.8 or later. For the
+hardware trigger, fit the JP1 shunt on 2 to 4, so J2 pin 1 is the trigger input wired to LT (pin 13). On 1 to 3 that
+pin is the FIFO-ready output and the hardware trigger cannot work. Register map and bring-up results:
+`Products/MIPS/RFquad/QuadCount/Test/BRINGUP.md` (sections 6 and 6a).
+
+**What the firmware does to the board.** The preflight (`QSCAN`, or `SQSEINIT` for `RFAACQ`) does the following, and
+any failure is error 133:
+1. reads `DEVICE_ID` (0x00) and expects 0xC1;
+2. reads `GATE_LEN` (0x04) and refuses 0;
+3. reads `CONTROL` (0x02) and writes it back as ARM plus FIFO_RESET. Of the host's bits it keeps b4 (trigger
+   edge), b6 (test pulses) and b7 (DAC park), and clears b5 (internal trigger), which would run gates of its own;
+4. reads `COMPLETED` as the starting count.
+
+The TWI trigger writes that `CONTROL` value plus SOFT_TRIG. Nothing else is written: the host sets `GATE_LEN`, `HOLDOFF`
+and the threshold DAC first. **`GATE_LEN` reads 0 after every QUADcount power up (BRINGUP issue 20), so set it each
+time the board is powered.**
+
+**Setup with no detector, using the board's test pulses** (single pulses about every 10.2 µs, from BRINGUP section 6a):
+
+```
+TWI1SCAN                     start Wire1 after a MIPS reset; expect 28 (and the DAC at 62)
+STWI,01620BB800,0            threshold DAC 3000
+STWI,01280814,4              HOLDOFF 4
+STWI,01281825,0              TEST_SPACE 0, single pulses
+STWI,01281A14,0              TEST_COUNT 0, continuous
+STWI,01280442,30000          GATE_LEN 300 µs: 29 or 30 counts per gate
+STWI,01280214,64             CONTROL 0x40: test pulses on (ARM is set by the preflight)
+SQSSRC,1,COUNT
+```
+
+Expected count per point = `GATE_LEN` × 10 ns / 10.2 µs. That is 29 or 30 at 30000, and 98 at 100000 (1 ms).
+Set `SQSETMO` above the gate length; the default of 1000 mS covers any gate up to about 1 s. Readbacks used below:
+`GTWI,01280214` CONTROL, `GTWI,01280314` STATUS, `GTWI,01280932` COMPLETED, `GTWI,01280C25` MISSED,
+`GTWI,01280E25` FIFO level, `GTWI,01281042` LAST_RESULT.
+
+- [ ] **M.1 Commands.** `GQSCADD,1` is 40. `SQSCADD,1,7` and `SQSCADD,1,120` NAK and the address is unchanged.
+      `SQSSRC,1,COUNT`, then `GQSSRC,1` returns `COUNT`. `QSCANSTAT,1` shows `COUNT, QUADcount pulse counter on TWI1`,
+      address 40, the trigger and the timeout. `SQSSRC,1,FOO` NAKs.
+- [ ] **M.2 Preflight passes and sets the board.** Set CONTROL to 0x61 (ARM, internal trigger, test pulses:
+      `STWI,01280214,97`), then `SQSEINIT,1`: ACK. CONTROL now reads 65 (0x41: internal trigger cleared, test pulses
+      kept), FIFO level 0, STATUS state 1 (armed).
+- [ ] **M.3 Preflight failures.** Each case is a NAK before any header byte, `GERR` 133, and the quad does not move:
+  - [ ] `GATE_LEN` 0 (`STWI,01280442,0`, or a QUADcount just powered up)
+  - [ ] wrong address, `SQSCADD,1,41` (nothing there)
+  - [ ] a device that is not a QUADcount, for example `SQSCADD,1,32` with the electrometer also on Wire1 (its ID is not 0xC1)
+  - [ ] QUADcount unplugged or unpowered
+  - [ ] `SPROTOG` with the L input active, then `QSCAN` with `SQSETRG,1,HW`: 135, as in D.3
+- [ ] **M.4 TWI trigger scan.** `SQSETRG,1,TWI`, about 20 points, `QSCAN,1`. Expect a header, 20 points of 4 bytes
+      and a trailer. Every point is 29 or 30, `COMPLETED` rises by 20, and `MISSED` is unchanged.
+- [ ] **M.5 Hardware trigger scan.** Repeat M.4 with `SQSETRG,1,HW` (JP1 on 2 to 4), on a controller that routes LT
+      (see D.5). Same counts and gates; `MISSED` unchanged. Then set CONTROL b4 (falling edge; `STWI,01280214,80` is
+      0x50) and repeat: same result, with the gate starting at the end of the 50 µs LT pulse.
+- [ ] **M.6 Gate length tracks the count.** `GATE_LEN` 100000 (1 ms): every point is about 98. No point is ever
+      negative (the firmware clamps counts to 0x7FFFFFFF, because -1 means a failure to the host).
+- [ ] **M.7 Long scan, FIFO full.** The scan reads `LAST_RESULT` and never the FIFO, so the FIFO fills after 512
+      gates. Run 1001 points (for example 200 to 1200, step 1). All 1001 points are 29 or 30, with none missing or
+      zero after point 512. STATUS shows FIFO full or overflow (b3/b4), and gates still run. The next `QSCAN` clears
+      the FIFO (preflight FIFO_RESET).
+- [ ] **M.8 Timeout.** `GATE_LEN` 10000000 (100 ms) and `SQSETMO,1,50`: `QSCAN` aborts with the `0xEB` trailer and
+      `GERR` 134. Restore both (`GATE_LEN` 30000, `SQSETMO,1,1000`) and the next `QSCAN` runs normally.
+- [ ] **M.9 Abort and several scans.** ESC mid scan gives the `0xEB` trailer and the next scan runs (as D.9).
+      `SQSNUM,1,3` gives three frames, and `COMPLETED` rises by 3 times the point count (as D.10).
+- [ ] **M.10 Timing.** After an M.4 or M.5 scan, read `GQSESTAT,1` and `GQSESUM,1`. The average completion time
+      should be the gate (300 µs) plus about one poll. `retries` and `fails` should be 0. The read is 11 bytes, against
+      9 for the electrometer, so `readUs` is a little longer: about 1.2 mS at 100 kHz and 0.4 mS at 400 kHz.
+      Note the time per point at 100 kHz and 400 kHz (`STWISPEED,1,400000`).
+- [ ] **M.11 `RFAACQ`, as Part E.** With `SQSSRC,1,COUNT`:
+  - [ ] without `SQSEINIT`: `RFAACQ,1,100,0,5` NAKs with 133
+  - [ ] after `SQSEINIT,1`: the first call returns 0, then each call returns the previous point's count (29 or 30)
+  - [ ] unplug or power off the QUADcount mid scan: a call returns -1 with `GERR` 134. Reconnect it, set `GATE_LEN`
+        again (it powers up at 0), and `SQSEINIT` recovers
+  - [ ] `SQSCADD` (even to the same value), `SQSSRC` or `SQSETRG` clears the initialised state, and the next `RFAACQ`
+        NAKs until `SQSEINIT`
+- [ ] **M.12 Electrometer still works.** `SQSSRC,1,ELECT` with the electrometer on Wire1: D.5/D.7 and E.2/E.3 as
+      before. `SQSSRC,1,ADC`: Part F's `QSCAN` as before.
+- [ ] **M.13 Ion spectrum (needs a detector on the QUADcount, test pulses off: `STWI,01280214,0` before the scan).**
+      Over the same range and calibration table, a `QSCAN` with `COUNT` and with `ELECT` should show peaks at the same
+      m/z (counts are positive, with no inversion), and a `QSCAN` and an `RFAACQ` scan with `COUNT` should overlay.
+      Before this, set the threshold and hold-off with the QUADcount test panel ("Setting up a detector").
+
+---
+
 ## I. ADC m/z input with a digital strobe
 
 New capability (commit titled "RF amp: add an ADC m/z input applied by a digital strobe"): the m/z comes from an analog
@@ -420,6 +513,7 @@ doubles as the check that the integer sum scale and polarity are what the host e
 | D `QSCAN` electrometer | partial | 2026-10-30 | TWI trigger passes (D.7 to D.10, D.15) and a full range electrometer scan was collected (D.12, partly); hardware (LT) trigger works on the new controller (D.5, Gordon, 2026-10-30; the old controller did not route LT); D.4 scope timing and D.13 ethernet not recorded; D.3 not-armed and 135 not done |
 | E `RFAACQ` electrometer | partial | 2026-10-17 | E.1 to E.6 pass on the TWI trigger; E.7 overlay needs ions; not run on the HW trigger |
 | I ADC m/z input with strobe | partial | 2026-10-17 | I.1 defaults and range checks only; I.2 onwards need a voltage source and a strobe pulse source |
+| M QUADcount source | not done | | compiled only (commit `94600ea`); test pulses give a known count per gate |
 | G Ion test | passed | 2026-10-31 | electrometer spectrum 200 to 1200 m/z collected; QScan and Scan (`RFAACQ`) overlay as they should, both uncalibrated and with the calibration table (Gordon) |
 
 Record anything unexpected in the handoff's open items table, with the commit from `git log -1`.
