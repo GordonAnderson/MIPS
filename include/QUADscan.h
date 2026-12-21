@@ -159,16 +159,25 @@ typedef struct
                                 // MIPS ADC. QUADsrcELECT triggers an IsolatedElectrometer in triggered
                                 // burst mode (mode 1) and reads the burst sum over TWI1. The streamed
                                 // point is the electrometer burst sum, 4 bytes, same framing.
+                                // QUADsrcCOUNT triggers a QUADcount pulse counter on TWI1 and streams
+                                // its gate count (LAST_RESULT). The ELECT trigger, timeout and host
+                                // driven (SQSEINIT/RFAACQ) settings apply to COUNT as well.
   uint8_t ElectAdd;             // Electrometer TWI1 address, decimal. Default 32 (0x20)
   bool    ElectHW;              // TRUE (default) triggers by pulsing LT (pin 13), wired to the electrometer
                                 // TRIGIN. FALSE sends the electrometer TWI software trigger instead.
   int     ElectTmo;             // Max mS to wait for the electrometer to finish one point. Default 1000
+                                // (also the QUADcount gate timeout, must exceed its gate length)
+  uint8_t CountAdd;             // QUADcount TWI1 address, decimal. Default 40 (0x28)
 } QUADscanParms;
 
 #define QUADscanMAXPOINTS   2000
 
 #define QUADsrcADC          0         // Acquire with the MIPS ADC
 #define QUADsrcELECT        1         // Acquire with an IsolatedElectrometer on TWI1
+#define QUADsrcCOUNT        2         // Acquire with a QUADcount pulse counter on TWI1
+// TRUE for the sources read over TWI1 (electrometer or QUADcount), which share the trigger,
+// timeout, preflight and host driven RFAACQ code
+#define QUADsrcIsTWI(src)   (((src) == QUADsrcELECT) || ((src) == QUADsrcCOUNT))
 
 // Streaming frame markers. Same convention as ADCtrigger in ADCdrv.cpp so the host parser
 // pattern is familiar.
@@ -253,6 +262,8 @@ void QUADscanSetSrc(char *Module, char *value);
 void QUADscanGetSrc(int Module);
 void QUADscanSetElectAdd(int Module, int value);
 void QUADscanGetElectAdd(int Module);
+void QUADscanSetCountAdd(int Module, int value);
+void QUADscanGetCountAdd(int Module);
 void QUADscanSetElectTrig(char *Module, char *value);
 void QUADscanGetElectTrig(int Module);
 void QUADscanSetElectTmo(int Module, int value);

@@ -687,7 +687,8 @@ void QUADscanGetFrame(int Module)
   else serial->println("NONE");
 }
 
-// Acquisition source, ADC or ELECT. ELECT triggers an IsolatedElectrometer on TWI1 and reads its burst sum.
+// Acquisition source, ADC, ELECT or COUNT. ELECT triggers an IsolatedElectrometer on TWI1 and reads its burst
+// sum. COUNT triggers a QUADcount pulse counter on TWI1 and reads its gate count.
 void QUADscanSetSrc(char *Module, char *value)
 {
   int    b;
@@ -696,6 +697,7 @@ void QUADscanSetSrc(char *Module, char *value)
   token = value;
   if(token == "ADC") QUADscanP[b]->AcqSrc = QUADsrcADC;
   else if(token == "ELECT") QUADscanP[b]->AcqSrc = QUADsrcELECT;
+  else if(token == "COUNT") QUADscanP[b]->AcqSrc = QUADsrcCOUNT;
   else BADARG;
   // A source change ends any host driven (RFAACQ) electrometer scan in progress
   QUADelectHostReset(b);
@@ -707,6 +709,7 @@ void QUADscanGetSrc(int Module)
   if((b = QUADcalBoard(Module)) == -1) return;
   SendACKonly; if(SerialMute) return;
   if(QUADscanP[b]->AcqSrc == QUADsrcELECT) serial->println("ELECT");
+  else if(QUADscanP[b]->AcqSrc == QUADsrcCOUNT) serial->println("COUNT");
   else serial->println("ADC");
 }
 void QUADscanSetElectAdd(int Module, int value)
@@ -724,6 +727,22 @@ void QUADscanGetElectAdd(int Module)
   if((b = QUADcalBoard(Module)) == -1) return;
   SendACKonly; if(SerialMute) return;
   serial->println(QUADscanP[b]->ElectAdd);
+}
+void QUADscanSetCountAdd(int Module, int value)
+{
+  int b;
+  if((b = QUADcalBoard(Module)) == -1) return;
+  if((value < 8) || (value > 119)) BADARG;
+  QUADscanP[b]->CountAdd = value;
+  QUADelectHostReset(b);
+  SendACK;
+}
+void QUADscanGetCountAdd(int Module)
+{
+  int b;
+  if((b = QUADcalBoard(Module)) == -1) return;
+  SendACKonly; if(SerialMute) return;
+  serial->println(QUADscanP[b]->CountAdd);
 }
 void QUADscanSetElectTrig(char *Module, char *value)
 {
@@ -760,13 +779,13 @@ void QUADscanGetElectTmo(int Module)
   SendACKonly; if(SerialMute) return;
   serial->println(QUADscanP[b]->ElectTmo);
 }
-// Prepares the electrometer for a host driven (RFAACQ) scan: runs the preflight and clears any
-// pending result. The host sends this once before the first RFAACQ of every scan.
+// Prepares the electrometer, or the QUADcount counter, for a host driven (RFAACQ) scan: runs the
+// preflight and clears any pending result. The host sends this once before the first RFAACQ of every scan.
 void QUADscanElectInit(int Module)
 {
   int b,err;
   if((b = QUADcalBoard(Module)) == -1) return;
-  if(QUADscanP[b]->AcqSrc != QUADsrcELECT) BADARG;
+  if(!QUADsrcIsTWI(QUADscanP[b]->AcqSrc)) BADARG;
   QUADelectHostReset(b);
   if((err = QUADelectPreflight(b)) != 0) { SetErrorCode(err); SendNAK; return; }
   electHostReady[b] = true;
@@ -813,6 +832,14 @@ void QUADscanStatus(int Module)
     serial->print("  Elect trigger  "); serial->println(QUADscanP[b]->ElectHW ? "HW, LT pin" : "TWI");
     serial->print("  Elect timeout  "); serial->println(QUADscanP[b]->ElectTmo);
     serial->println("  Acquire time is set by the electrometer SNUMP and SSRATE");
+  }
+  else if(QUADscanP[b]->AcqSrc == QUADsrcCOUNT)
+  {
+    serial->println("COUNT, QUADcount pulse counter on TWI1");
+    serial->print("  Count address  "); serial->println(QUADscanP[b]->CountAdd);
+    serial->print("  Count trigger  "); serial->println(QUADscanP[b]->ElectHW ? "HW, LT pin" : "TWI");
+    serial->print("  Count timeout  "); serial->println(QUADscanP[b]->ElectTmo);
+    serial->println("  Acquire time is the QUADcount GATE_LEN register (10 nS clocks)");
   }
   else
   {
@@ -953,14 +980,20 @@ const Commands QUADscanCmdArray[] = {
                                                              // Ignored, framing is always sent, when SQSADCENA
                                                              // is TRUE
   {"GQSFRAME",CMDfunction, 1, (char *)QUADscanGetFrame},      // Return the no-acquire framing mode
-  {"SQSSRC",  CMDfunctionStr, 2, (char *)QUADscanSetSrc},     // Set the acquisition source, module,ADC|ELECT. Default ADC.
+  {"SQSSRC",  CMDfunctionStr, 2, (char *)QUADscanSetSrc},     // Set the acquisition source, module,ADC|ELECT|COUNT. Default ADC.
                                                              // ELECT triggers an IsolatedElectrometer in triggered burst
                                                              // mode (its mode 1) and streams its burst sum. The burst
-                                                             // length and rate come from the electrometer SNUMP and SSRATE
+                                                             // length and rate come from the electrometer SNUMP and SSRATE.
+                                                             // COUNT triggers a QUADcount pulse counter and streams its
+                                                             // gate count; the gate length is its GATE_LEN register.
+                                                             // SQSETRG, SQSETMO and SQSEINIT apply to COUNT as well
   {"GQSSRC",  CMDfunction, 1, (char *)QUADscanGetSrc},        // Return the acquisition source
   {"SQSEADD", CMDfunction, 2, (char *)QUADscanSetElectAdd},   // Set the electrometer TWI1 address, module,add. Decimal,
                                                              // 8 to 119, default 32 (0x20)
   {"GQSEADD", CMDfunction, 1, (char *)QUADscanGetElectAdd},   // Return the electrometer TWI1 address
+  {"SQSCADD", CMDfunction, 2, (char *)QUADscanSetCountAdd},   // Set the QUADcount TWI1 address, module,add. Decimal,
+                                                             // 8 to 119, default 40 (0x28)
+  {"GQSCADD", CMDfunction, 1, (char *)QUADscanGetCountAdd},   // Return the QUADcount TWI1 address
   {"SQSETRG", CMDfunctionStr, 2, (char *)QUADscanSetElectTrig},// Set how the electrometer is triggered, module,HW|TWI.
                                                              // HW (default) pulses LT, pin 13, wired to the electrometer
                                                              // TRIGIN. TWI sends the electrometer software trigger
@@ -974,7 +1007,8 @@ const Commands QUADscanCmdArray[] = {
   {"GQSESUM",CMDfunction, 1, (char *)QUADscanGetElectSummary},// Electrometer averages over the whole scan, module. Returns points,avgCompleteUs,minCompleteUs,
                                                              // maxCompleteUs,avgWaitUs,avgPolls x100,maxPolls,points needing more than one poll
   {"SQSEINIT",CMDfunction, 1, (char *)QUADscanElectInit},     // Prepare the electrometer for a host driven RFAACQ scan,
-                                                             // module. Checks it is in mode 1 and armed. Send once before
+                                                             // module. Checks it is in mode 1 and armed (COUNT: checks
+                                                             // the QUADcount answers and arms it). Send once before
                                                              // the first RFAACQ of each scan
   {"QSCANSTAT",CMDfunction, 1, (char *)QUADscanStatus},       // Report the scan parameters, the global ADC settings the
                                                              // scan will use, the computed point count and estimated
@@ -1023,6 +1057,7 @@ static void QUADscanParmsInit(int brd)
   QUADscanP[brd]->ElectAdd   = 32;
   QUADscanP[brd]->ElectHW    = true;
   QUADscanP[brd]->ElectTmo   = 1000;
+  QUADscanP[brd]->CountAdd   = 40;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1106,24 +1141,108 @@ static bool electReadData(QUADscanParms *sp, int *count, int *sum)
   return true;
 }
 
+// ---------------------------------------------------------------------------------------
+// QUADcount pulse counter source (SQSSRC COUNT)
+//
+// QUADcount (Products/MIPS/RFquad/QuadCount, register map v1.0) is a pointer-register I2C slave: write the
+// register address, then read; the pointer auto-increments. Each trigger while ARMED runs one
+// gate of GATE_LEN clocks, then the count goes to LAST_RESULT and COMPLETED (24 bit) increments
+// in the same clock. COMPLETED (0x09) through LAST_RESULT (0x13) are contiguous, so one 11 byte
+// read returns both, and each counter is latched when its low byte is read. COMPLETED plays the
+// part of the electrometer burst count in QUADelectWait. The trigger is the same as the
+// electrometer: LT (pin 13) wired to the QUADcount trigger input through the AUX connector
+// (QUADcount JP1 on 2-4, rising edge), or a CONTROL write with SOFT_TRIG for SQSETRG TWI.
+// The host sets GATE_LEN, HOLDOFF and the threshold DAC before the scan, and SQSETMO longer
+// than the gate.
+#define QC_REG_ID             0x00
+#define QC_DEVICE_ID          0xC1
+#define QC_REG_CONTROL        0x02
+#define QC_REG_GATELEN        0x04    // 32 bit, little endian, 10 nS clocks
+#define QC_REG_COMPLETED      0x09    // COMPLETED 0x09-0x0B, MISSED 0x0C-0x0D, FIFO_LEVEL 0x0E-0x0F, LAST_RESULT 0x10-0x13
+#define QC_READ_LEN           11
+#define QC_CTL_ARM            0x01
+#define QC_CTL_SOFTTRIG       0x02
+#define QC_CTL_FIFORESET      0x08
+#define QC_CTL_KEEP           0xD0    // Bits kept from the host setting: b4 trigger edge, b6 test pulses, b7 DAC park.
+                                      // b5 (internal trigger) is cleared, it would run gates of its own
+
+static uint8_t countCtl[2] = {QC_CTL_ARM, QC_CTL_ARM};   // CONTROL value that keeps the counter armed
+
+static bool countWrite(uint8_t add, uint8_t reg, uint8_t val)
+{
+  Wire1.beginTransmission(add);
+  Wire1.write(reg);
+  Wire1.write(val);
+  return (Wire1.endTransmission() == 0);
+}
+
+static bool countReadData(QUADscanParms *sp, int *completed, int *result)
+{
+  uint8_t  d[QC_READ_LEN];
+  int      tries;
+  uint32_t t0 = micros(), r;
+
+  for(tries = 0; tries < ELECT_READ_TRIES; tries++)
+  {
+    if(TWI1readCmd(sp->CountAdd, QC_REG_COMPLETED, d, QC_READ_LEN)) break;
+    stRetries++;                                           // A failed read, retried
+  }
+  stReadUs = micros() - t0;                                // Includes any retries
+  if(stReadUs > stReadMaxUs) stReadMaxUs = stReadUs;
+  if(tries == ELECT_READ_TRIES) { stFails++; return false; }
+  *completed = d[0] | (d[1] << 8) | (d[2] << 16);
+  r = (uint32_t)d[7] | ((uint32_t)d[8] << 8) | ((uint32_t)d[9] << 16) | ((uint32_t)d[10] << 24);
+  if(r > 0x7FFFFFFF) r = 0x7FFFFFFF;                       // -1 means a failure to the host, never stream a negative count
+  *result = (int)r;
+  return true;
+}
+
+// Checks the QUADcount answers with its device ID and has a gate length set, then arms it with the
+// internal trigger off and the FIFO cleared. Returns 0 or an ERR_ code.
+static int QUADcountPreflight(int brd)
+{
+  QUADscanParms *sp = QUADscanP[brd];
+  uint8_t        id = 0, ctl = 0, g[4];
+  int            completed,result;
+
+  if(!TWI1readCmd(sp->CountAdd, QC_REG_ID, &id, 1))      return ERR_QUADNOELECT;
+  if(id != QC_DEVICE_ID)                                 return ERR_QUADNOELECT;
+  // GATE_LEN reads 0 after a QUADcount power up (RTL v0.8); a zero gate would stream zeros
+  if(!TWI1readCmd(sp->CountAdd, QC_REG_GATELEN, g, 4))   return ERR_QUADNOELECT;
+  if((g[0] | g[1] | g[2] | g[3]) == 0)                   return ERR_QUADNOELECT;
+  if(!TWI1readCmd(sp->CountAdd, QC_REG_CONTROL, &ctl, 1)) return ERR_QUADNOELECT;
+  countCtl[brd] = (ctl & QC_CTL_KEEP) | QC_CTL_ARM;
+  if(!countWrite(sp->CountAdd, QC_REG_CONTROL, countCtl[brd] | QC_CTL_FIFORESET)) return ERR_QUADNOELECT;
+  if(!countReadData(sp, &completed, &result))            return ERR_QUADNOELECT;
+  electLast[brd] = completed;
+  return 0;
+}
+
 // Called before any frame header is emitted. Returns 0 or an ERR_ code.
 int QUADelectPreflight(int brd)
 {
   QUADscanParms *sp = QUADscanP[brd];
   static bool    wire1Started = false;
   uint8_t        mode = 0, state = 0;
-  int            count,sum;
+  int            count,sum,err;
 
   if(sp->ElectHW && DCBprofileLTattached) return ERR_QUADLTBUSY;
   electStatsReset();
   if(!wire1Started) { Wire1.begin(); wire1Started = true; }
   Wire1.setClock(Wire1DefaultSpeed);
-  if(!TWI1readCmd(sp->ElectAdd, ELECT_TWI_READ_MODE, &mode, 1))   return ERR_QUADNOELECT;
-  if(mode != 1)                                                    return ERR_QUADNOELECT;
-  if(!TWI1readCmd(sp->ElectAdd, ELECT_TWI_READ_TRIGST, &state, 1)) return ERR_QUADNOELECT;
-  if(state != ELECT_TRIGSTATE_ARMED)                               return ERR_QUADNOELECT;
-  if(!electReadData(sp, &count, &sum))                             return ERR_QUADNOELECT;
-  electLast[brd] = count;
+  if(sp->AcqSrc == QUADsrcCOUNT)
+  {
+    if((err = QUADcountPreflight(brd)) != 0) return err;
+  }
+  else
+  {
+    if(!TWI1readCmd(sp->ElectAdd, ELECT_TWI_READ_MODE, &mode, 1))   return ERR_QUADNOELECT;
+    if(mode != 1)                                                    return ERR_QUADNOELECT;
+    if(!TWI1readCmd(sp->ElectAdd, ELECT_TWI_READ_TRIGST, &state, 1)) return ERR_QUADNOELECT;
+    if(state != ELECT_TRIGSTATE_ARMED)                               return ERR_QUADNOELECT;
+    if(!electReadData(sp, &count, &sum))                             return ERR_QUADNOELECT;
+    electLast[brd] = count;
+  }
   if(sp->ElectHW)
   {
     // LT is the controller L LED and the ethernet config line, idle state is LOW. Drive it as an
@@ -1149,6 +1268,7 @@ bool QUADelectTrigger(int brd)
     digitalWrite(LT, LOW);
     ok = true;
   }
+  else if(sp->AcqSrc == QUADsrcCOUNT) ok = countWrite(sp->CountAdd, QC_REG_CONTROL, countCtl[brd] | QC_CTL_SOFTTRIG);
   else ok = TWI1sendCmd(sp->ElectAdd, ELECT_TWI_TRIGGER);
   stTrigDoneUs = micros();
   stTrigUs     = stTrigDoneUs - t0;
@@ -1167,7 +1287,8 @@ bool QUADelectWait(int brd, int *sum, int *err)
   while(true)
   {
     polls++;
-    if(!electReadData(sp, &count, sum)) { *err = ERR_QUADNOELECT; return false; }
+    bool ok = (sp->AcqSrc == QUADsrcCOUNT) ? countReadData(sp, &count, sum) : electReadData(sp, &count, sum);
+    if(!ok) { *err = ERR_QUADNOELECT; return false; }
     if(count != electLast[brd])
     {
       electLast[brd] = count;
@@ -1265,7 +1386,7 @@ void QUADelectHostTrigger(int brd)
 // caller aborts the scan rather than emitting a bad point.
 static bool QUADscanAcquire(int b, int *sum)
 {
-  if(QUADscanP[b]->AcqSrc == QUADsrcELECT)
+  if(QUADsrcIsTWI(QUADscanP[b]->AcqSrc))
   {
     int err = 0;
     if(!QUADelectTrigger(b)) { SetErrorCode(ERR_QUADNOELECT); return false; }
@@ -1457,9 +1578,9 @@ void QUADscanGo(int Module)
   // ADC_Handler tears the ADC down and calls ReleaseADC once ADCvectorNum reaches it, so
   // leaving it at the default of 1 would dismantle the ADC after the very first spectrum
   // point.
-  if(sp->AcqEna && (sp->AcqSrc == QUADsrcELECT))
+  if(sp->AcqEna && QUADsrcIsTWI(sp->AcqSrc))
   {
-    // Electrometer source: no MIPS ADC. Check it is there, in mode 1 and armed before any header goes out.
+    // Electrometer or QUADcount source: no MIPS ADC. Check it is there and armed before any header goes out.
     QUADelectHostReset(b);
     if((err = QUADelectPreflight(b)) != 0) { SetErrorCode(err); SendNAK; return; }
   }

@@ -1972,10 +1972,10 @@ void RFAacquire(void)
     if((b = RFAmodule2board(module)) == -1) return;
     // Outside the programmable m/z limits: NAK, nothing is set or triggered
     if(!RFAmzInRange(b, mz)) BADARG;
-    // Electrometer source (SQSSRC ELECT). Same protocol as the ADC path: return the previous
+    // Electrometer or QUADcount source (SQSSRC ELECT or COUNT). Same protocol as the ADC path: return the previous
     // point's sum (0 on the first call of a scan, -1 on a failure), set this point, wait the
     // dwell and trigger. SQSEINIT must have been sent to start the scan.
-    if((QUADscanP[b] != NULL) && (QUADscanP[b]->AcqSrc == QUADsrcELECT))
+    if((QUADscanP[b] != NULL) && QUADsrcIsTWI(QUADscanP[b]->AcqSrc))
     {
       if(!QUADelectHostReady(b)) { SetErrorCode(ERR_QUADNOELECT); SendNAK; return; }
       SendACKonly;

@@ -1622,6 +1622,15 @@
 //          to every device that answers one, such as the MCP4725 threshold DAC on the QUADcount board.
 //          Made while bringing up QUADcount R1.0 on Wire1, December 17, 2026. The bus lock-up seen there
 //          (SDA low from the first probe) was not the scan: it was the board's ESD array (D3) holding SDA.
+//     22.) QUAD scan: new acquisition source COUNT, a QUADcount pulse counter on TWI1 (SQSSRC,1,COUNT), for
+//          QSCAN and for the host driven RFAACQ scan (SQSEINIT). It works like the ELECT source: same LT (pin 13)
+//          hardware trigger through the AUX connector or a TWI soft trigger (SQSETRG), same timeout (SQSETMO,
+//          must exceed the gate), same GQSESTAT/GQSESUM timing. Each point is one QUADcount gate; the streamed
+//          value is its count (LAST_RESULT), completion is seen when COMPLETED advances. The preflight checks the
+//          device ID (0xC1) and a non-zero GATE_LEN, arms the counter with its internal trigger off and clears
+//          its FIFO (error 133 if any of this fails). New SQSCADD / GQSCADD set the QUADcount address, decimal,
+//          default 40 (0x28). Host sets GATE_LEN, HOLDOFF and the threshold DAC first (GTWI/STWI).
+//          December 20, 2026. Compiles, not yet tested on hardware.
 //
 //  Next version
 //      3.) Added Command string function (not yet implemented)

@@ -1155,14 +1155,20 @@ SAVEQCAL; they return to their defaults on reset.
                     Ignored, framing is always sent, when SQSADCENA
                     is TRUE
   GQSFRAME          Return the no-acquire framing mode
-  SQSSRC            Set the acquisition source, module,ADC|ELECT. Default ADC.
+  SQSSRC            Set the acquisition source, module,ADC|ELECT|COUNT. Default ADC.
                     ELECT triggers an IsolatedElectrometer in triggered burst
                     mode (its mode 1) and streams its burst sum. The burst
-                    length and rate come from the electrometer SNUMP and SSRATE
+                    length and rate come from the electrometer SNUMP and SSRATE.
+                    COUNT triggers a QUADcount pulse counter and streams its
+                    gate count; the gate length is its GATE_LEN register.
+                    SQSETRG, SQSETMO and SQSEINIT apply to COUNT as well
   GQSSRC            Return the acquisition source
   SQSEADD           Set the electrometer TWI1 address, module,add. Decimal,
                     8 to 119, default 32 (0x20)
   GQSEADD           Return the electrometer TWI1 address
+  SQSCADD           Set the QUADcount TWI1 address, module,add. Decimal,
+                    8 to 119, default 40 (0x28)
+  GQSCADD           Return the QUADcount TWI1 address
   SQSETRG           Set how the electrometer is triggered, module,HW|TWI.
                     HW (default) pulses LT, pin 13, wired to the electrometer
                     TRIGIN. TWI sends the electrometer software trigger
@@ -1176,7 +1182,8 @@ SAVEQCAL; they return to their defaults on reset.
   GQSESUM           Electrometer averages over the whole scan, module. Returns points,avgCompleteUs,minCompleteUs,
                     maxCompleteUs,avgWaitUs,avgPolls x100,maxPolls,points needing more than one poll
   SQSEINIT          Prepare the electrometer for a host driven RFAACQ scan,
-                    module. Checks it is in mode 1 and armed. Send once before
+                    module. Checks it is in mode 1 and armed (COUNT: checks
+                    the QUADcount answers and arms it). Send once before
                     the first RFAACQ of each scan
   QSCANSTAT         Report the scan parameters, the global ADC settings the
                     scan will use, the computed point count and estimated
