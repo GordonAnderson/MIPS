@@ -3,6 +3,10 @@
 ## Bugs
 - [ ] RF driver 1 channel 2 PWM freq is 83KHz, not 50KHz
 - [ ] Check RF driver 2
+- [ ] CPUTEMP reads negative: about -5 C (-4.69 / -5.82) on the 1.269 dev MIPS, 2026-12-26. Not a code change (CPUtemp() in Hardware.cpp unchanged since the April 2026 fix a17f121): the sensor gives about 720 mV where the formula assumes 800 mV at 25.5 C (2.65 mV/C), and the related SAM3S datasheet gives the sensor only +-15% (+-120 mV, about +-45 C) until offset calibrated at ambient. The ADC also runs with minimum tracking time (adc_configure_timing 0), which may pull the reading low. Options:
+  - [ ] Offset calibration (recommended): compare once against a known temperature, store the offset (new command plus EEPROM save, per unit)
+  - [ ] Longer tracking time for the channel 15 conversion in CPUtemp(), then restore the ADC timing; test whether the reading moves
+  - [ ] Or leave it and note in the manual that CPUTEMP only shows changes in temperature
 
 ## Functional tests
 - [ ] Lab test the rest of the 2026-12-01 dev fixes: LOADMOD with FORCE and LOADALL (they write module EEPROM, not run on the calibrated test MIPS), board B (SAVEMOD/SAVEALL/LOADALL; the test MIPS has no modules on board B), NAK 138 on a full card, ESI gating on board B (channels 3, 4) and on a Rev 7 ESI (relay mapping changed). The read-only part passed on 2026-12-02, see Done
