@@ -1632,6 +1632,15 @@
 //          default 40 (0x28). Host sets GATE_LEN, HOLDOFF and the threshold DAC first (GTWI/STWI).
 //          December 20, 2026. Compiles, not yet tested on hardware.
 //
+//  1.269 is frozen at this point, December 27, 2026.
+//
+//  1.270, December 27, 2026
+//      1.) Version number only, no code change. 1.270 is the first version number to include the QUADcount
+//          scan source (1.269 note 22, SQSSRC COUNT and SQSCADD/GQSCADD), the 1.269-dev scripting and the
+//          other changes made after October 30, 2026 under the 1.269 number. The RF QUAD Operations Manual
+//          Rev 3.9 gives 1.270 as the version needed for the COUNT source. Still built on the dev branch
+//          (version string ends in -dev).
+//
 //  Next version
 //      3.) Added Command string function (not yet implemented)
 //          - Trigger from counter
