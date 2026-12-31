@@ -219,6 +219,31 @@ Tested December 31, 2026, 500 samples a point (`SADCSAMPS,500`), closed loop, `S
 - `RFAACQ` at 68.5, 69.2, 100, 219.4: each call returns the previous point, 152, 2951, 20, 1491.
 - The release (`dueUSB`) firmware again differs only in the `__TIME__` build stamp.
 
+**Spectrum update** (December 31, 2026, later the same day; `src/TestSim.cpp`):
+- PFTBA now has 16 lines at exact masses (31, 50, 69, 100, 119, 131, 150, 169, 181, 219, 264, 414,
+  464, 502, 576, 614; 614 is at 613.965, the fluorine mass defect), with M+1 and M+2 isotopes.
+- Air and water background: 14, 16, 17, 18, 28, 32, 40, 44, plus a chemical background that falls
+  off with mass (about 10 counts at m/z 69).
+- Peak shape: a flat top with error function edges and a small low mass tail; near the apex it
+  becomes triangular and its height falls. FWHM is about 0.6 of the Dawson base width.
+- Transmission falls slowly with mass (1 at 69, about 0.5 at 614), and with resolution as before.
+- Noise: 2 counts electronic, ion statistics (0.5 x the square root of the ion counts) and 0.5 %.
+- `STSIMSPEC,PFTBA|AIR|BOTH|NONE` (default BOTH), `GTSIMSPEC`; `STSIMSIG,0 to 100` signal gain
+  (default 1), `GTSIMSIG`. Both shown by `TSIM`. They also scale the simulated electrometer.
+- Use a step of about a third of the peak width or less (0.2 at Res 1), or peaks fall between points.
+
+Tested December 31, 2026, 200 samples a point, closed loop, `SDCPWR,ON`, Res 1, step 0.2:
+- 10 to 400, BOTH: 14 (60), 17 (129), 18 (428), 28 (651), 32 (194), 44 (54), 50 (75), 69.2 (2952),
+  100.2 (376), 119.2 (189), 131.2 (1216), 150.2 (102), 169.2 (120), 181.2 (74), 219.4 (1215),
+  264.6 (249) counts a sample, baseline 20.
+- 400 to 650: 414.8 (82), 464.8 (47), 503.0 (164), 615.2 (51); with `STSIMSIG,20` 414.8 (1128),
+  464.8 (550), 503.0 (2755), 577.2 (332), isotopes 1 amu up.
+- m/z 69 FWHM: 0.58 amu at Res 1 (3052), 1.75 amu flat top at Res 3 (3949), 0.18 amu at Res 0.3 (1653).
+- AIR only: 14, 16, 17, 18, 28, 32, 40, 44; NONE: baseline only; RF only: clipped below about 200,
+  falling as the cutoff passes each line.
+- `STSIMSPEC,XX`, `STSIMSIG,101` and `STSIMSIG,-1` NAK. `GFREEMEM` 37495.
+- The release (`dueUSB`) firmware differs only in the `__TIME__` build stamp.
+
 **Isolated Electrometer** (added December 31, 2026; `src/TestSimElect.cpp`, `SimElectrometer`):
 - Answers at TWI1 0x20 (the `SQSEADD` default, 32), modelled on IsolatedElectrometer version 1.2.
   The hooks are in `TWI1sendCmd` / `TWI1readCmd` (`src/TWIext.cpp`), `TWI1CMD` and `TWI1SCAN`

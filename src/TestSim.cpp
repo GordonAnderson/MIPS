@@ -196,19 +196,47 @@ float SimQUADswr(int freq)
 }
 
 #if SimQUAD
-// Synthetic spectrum: PFTBA (perfluorotributylamine), the usual quadrupole tuning compound, with
-// the 13C isotope peak 1 amu above each main peak (1.1% per carbon atom).
-typedef struct { float mz; float intensity; int carbons; } SimPeak;
+// Synthetic spectrum. Two line sets, selected with STSIMSPEC:
+//   PFTBA (perfluorotributylamine), the usual quadrupole tuning compound, approximate electron
+//   impact relative intensities. Exact masses, so the peaks show the fluorine mass defect (614 at
+//   613.965), as on a real system.
+//   AIR, the usual air and water background of a vacuum system.
+// m1 is the M+1 isotope fraction (1.1% per carbon, 0.37% per nitrogen); M+2 is taken as m1^2/2.
+typedef struct { float mz; float intensity; float m1; } SimPeak;
 static const SimPeak simPFTBA[] = {
-  { 69.0, 1.00,  1},    // CF3
-  {131.0, 0.45,  3},    // C3F5
-  {219.0, 0.50,  4},    // C4F9
-  {264.0, 0.10,  5},    // C5F10N
-  {414.0, 0.03,  8},    // C8F16N
-  {502.0, 0.08,  9},    // C9F20N
-  {614.0, 0.02, 12},    // C12F24N
+  { 30.998, 0.015, 0.011},   // CF
+  { 49.997, 0.015, 0.011},   // CF2
+  { 68.995, 1.000, 0.011},   // CF3
+  { 99.994, 0.120, 0.022},   // C2F4
+  {118.992, 0.060, 0.022},   // C2F5
+  {130.992, 0.450, 0.033},   // C3F5
+  {149.990, 0.030, 0.033},   // C3F6
+  {168.989, 0.040, 0.033},   // C3F7
+  {180.989, 0.020, 0.044},   // C4F7
+  {218.986, 0.500, 0.044},   // C4F9
+  {263.987, 0.100, 0.059},   // C5F10N
+  {413.977, 0.030, 0.092},   // C8F16N
+  {463.974, 0.015, 0.103},   // C9F18N
+  {501.971, 0.080, 0.103},   // C9F20N
+  {575.968, 0.010, 0.125},   // C11F22N
+  {613.965, 0.020, 0.136},   // C12F24N
 };
-#define SIM_NUM_PEAKS  (sizeof(simPFTBA) / sizeof(simPFTBA[0]))
+static const SimPeak simAIR[] = {
+  { 14.003, 0.010, 0.004},   // N
+  { 15.995, 0.010, 0.000},   // O
+  { 17.003, 0.030, 0.000},   // OH
+  { 18.011, 0.120, 0.000},   // H2O
+  { 28.006, 0.200, 0.007},   // N2
+  { 31.990, 0.050, 0.001},   // O2
+  { 39.962, 0.004, 0.000},   // Ar
+  { 43.990, 0.008, 0.011},   // CO2
+};
+#define SIM_NUM_PFTBA  (sizeof(simPFTBA) / sizeof(simPFTBA[0]))
+#define SIM_NUM_AIR    (sizeof(simAIR) / sizeof(simAIR[0]))
+#define SIM_ISO_STEP   1.00336    // 13C - 12C
+
+int   SimSpectrum = SIM_SPEC_PFTBA | SIM_SPEC_AIR;   // STSIMSPEC
+float SimSigGain  = 1.0;                             // STSIMSIG
 
 // The simulated quad is 0.1% larger than its Ro setting, so the peaks appear 0.2% high in
 // commanded m/z (614 at about 615.2) and the mass calibration table has something to correct.
@@ -216,15 +244,68 @@ static const SimPeak simPFTBA[] = {
 #define SIM_APEX_A         0.16784    // U/V0-p at the stability diagram apex
 #define SIM_RFONLY_CUTOFF  (0.706 / 0.908)  // RF only, the low mass cutoff as a fraction of m
 
-// The relative ion signal for module b at its present settings, 0 to about 2. Uses what the
-// firmware actually commands, so the calibration table, the resolution scaling, SRDCENA and the
-// DC supply all change the spectrum as they would on a real system:
+// Transmission falls slowly with mass, 1 at m/z 69, about 0.5 at 614
+static float simMassTrans(float m) { return (1.0 + 69.0 / 500.0) / (1.0 + m / 500.0); }
+
+// Chemical background, a baseline that falls off with mass (about 10 counts at m/z 69, gain 1)
+static float simBackground(float m) { return 0.003 * exp(-m / 150.0); }
+
+// The response at set mass m to a line at mass mz, base width w amu. A flat top of half width h
+// with error function edges of width s (the stability edges plus ion energy spread), and a small
+// exponential tail on the low mass side of the peak. Near the apex h becomes small next to s, the
+// peak becomes triangular and its height falls, as on a real quad.
+static float simPeakShape(float dm, float w)
+{
+  float h = 0.30 * w;
+  float s = 0.12 * w + 0.03;
+  float shape = 0;
+  if (fabs(dm) < h + 4.0 * s) shape = 0.5 * (erff((dm + h) / s) - erff((dm - h) / s));
+  // dm = line mass - set mass, the tail is where the set mass is below the line
+  if (dm > h) shape += 0.02 * erff(h / s) * exp(-(dm - h) / (0.4 * w + 0.2));
+  return shape;
+}
+
+// Adds a line set at set mass m
+static float simLines(const SimPeak *p, unsigned n, float m, float w, float t)
+{
+  float sig = 0;
+  float reach = 0.30 * w + 4.0 * (0.12 * w + 0.03) + 3.0 * (0.4 * w + 0.2);
+  for (unsigned i = 0; i < n; i++)
+  {
+    float iso[3] = { 1.0, p[i].m1, p[i].m1 * p[i].m1 / 2.0f };
+    for (int k = 0; k < 3; k++)
+    {
+      if (iso[k] <= 0) continue;
+      float dm = p[i].mz + k * SIM_ISO_STEP - m;
+      if ((dm < -reach) || (dm > reach)) continue;
+      sig += p[i].intensity * iso[k] * t * simPeakShape(dm, w);
+    }
+  }
+  return sig;
+}
+
+// RF only, a high pass filter: every line above the low mass cutoff
+static float simRFonly(const SimPeak *p, unsigned n, float m)
+{
+  float sig = 0;
+  for (unsigned i = 0; i < n; i++) for (int k = 0; k < 3; k++)
+  {
+    float in = k == 0 ? 1.0 : (k == 1 ? p[i].m1 : p[i].m1 * p[i].m1 / 2.0);
+    float mz = p[i].mz + k * SIM_ISO_STEP;
+    if (mz > m * SIM_RFONLY_CUTOFF) sig += p[i].intensity * in * simMassTrans(mz);
+  }
+  return sig;
+}
+
+// The relative ion signal for module b at its present settings, m/z 69 is about 1 at gain 1.
+// Uses what the firmware actually commands, so the calibration table, the resolution scaling,
+// SRDCENA and the DC supply all change the spectrum as they would on a real system:
 //   - the mass at the apex follows the real RF level (closed loop: the setpoint up to what 100%
 //     drive gives at this frequency; open loop: the drive), through the inverse of QUADupdate
 //   - the peak width follows U/V: width = m (0.16784 - U/V0-p) / 0.126 (Dawson, see QUADscan.h)
 //   - no DC (SRDCENA FALSE, supply off, Rev 1 with no DC bias channel): RF only, every ion above
 //     the low mass cutoff passes
-// A module that is off, or has no RF, gives 0.
+// Times STSIMSIG. A module that is off, or has no RF, gives 0.
 float SimQUADsignal(int b)
 {
   RFAdata *q = RFAarray[b];
@@ -242,43 +323,81 @@ float SimQUADsignal(int b)
   if (u > (q->Rev == 3 ? 600.0 : 250.0)) u = (q->Rev == 3 ? 600.0 : 250.0);   // Supply limits
   float a = u / (vpp / 2.0);
   float sig = 0;
+  bool  bg = (SimSpectrum & (SIM_SPEC_PFTBA | SIM_SPEC_AIR)) != 0;
   if (a < 0.001)
   {
-    // RF only, a high pass filter
-    for (unsigned i = 0; i < SIM_NUM_PEAKS; i++)
-    {
-      if (simPFTBA[i].mz > m * SIM_RFONLY_CUTOFF) sig += simPFTBA[i].intensity;
-      if (simPFTBA[i].mz + 1 > m * SIM_RFONLY_CUTOFF) sig += simPFTBA[i].intensity * 0.011 * simPFTBA[i].carbons;
-    }
-    return sig;
+    if (SimSpectrum & SIM_SPEC_PFTBA) sig += simRFonly(simPFTBA, SIM_NUM_PFTBA, m);
+    if (SimSpectrum & SIM_SPEC_AIR)   sig += simRFonly(simAIR, SIM_NUM_AIR, m);
+    // Background above the cutoff, the integral of simBackground over a peak width of about 1.7 amu
+    if (bg) sig += 0.26 * exp(-m * SIM_RFONLY_CUTOFF / 150.0);
+    return sig * SimSigGain;
   }
   float w = m * (SIM_APEX_A - a) / QUADresWIDTH;   // Base width, amu
   if (w <= 0.02) return 0;                        // Past the apex, nothing is stable
-  float fwhm = 0.6 * w;
-  float t = w / (w + 0.5);                        // Transmission falls as the peak narrows
-  for (unsigned i = 0; i < SIM_NUM_PEAKS; i++)
-  {
-    for (int iso = 0; iso < 2; iso++)
-    {
-      float dm = (simPFTBA[i].mz + iso) - m;
-      if (fabs(dm) > 3.0 * fwhm) continue;
-      float in = simPFTBA[i].intensity * (iso ? 0.011 * simPFTBA[i].carbons : 1.0);
-      sig += in * t * exp(-2.7726 * dm * dm / (fwhm * fwhm));   // 4 ln 2
-    }
-  }
-  return sig;
+  float t = simMassTrans(m) * w / (w + 0.5);      // Transmission, falls with mass and as the peak narrows
+  if (SimSpectrum & SIM_SPEC_PFTBA) sig += simLines(simPFTBA, SIM_NUM_PFTBA, m, w, t);
+  if (SimSpectrum & SIM_SPEC_AIR)   sig += simLines(simAIR, SIM_NUM_AIR, m, w, t);
+  if (bg) sig += simBackground(m) * t;
+  return sig * SimSigGain;
 }
 
 // The ADC sum for the synthetic spectrum: about 3000 counts a sample for m/z 69 at 1 amu
-// resolution, a 20 count baseline, noise of 2 counts plus 1% of the signal (times SimNoiseScale),
-// limited to the 12 bit range.
+// resolution, a 20 count electronic baseline, limited to the 12 bit range. Noise, times
+// SimNoiseScale: 2 counts electronic, ion statistics that grow with the square root of the
+// signal, and 0.5% source fluctuation.
 int SimQUADadcSum(int b, int samples)
 {
-  float s = 20.0 + 4500.0 * SimQUADsignal(b);
-  s += SimNoise(2.0 + 0.01 * s);
+  float ion = 4500.0 * SimQUADsignal(b);
+  float s = 20.0 + ion;
+  s += SimNoise(2.0 + 0.5 * sqrt(ion) + 0.005 * ion);
   if (s < 0) s = 0;
   if (s > 4095) s = 4095;
   return (int)(s * (float)samples);
+}
+
+// STSIMSPEC,PFTBA|AIR|BOTH|NONE selects the simulated spectrum
+void SetSimSpectrum(char *spec)
+{
+  String token = spec;
+  if (token == "PFTBA") SimSpectrum = SIM_SPEC_PFTBA;
+  else if (token == "AIR") SimSpectrum = SIM_SPEC_AIR;
+  else if (token == "BOTH") SimSpectrum = SIM_SPEC_PFTBA | SIM_SPEC_AIR;
+  else if (token == "NONE") SimSpectrum = 0;
+  else BADARG;
+  SendACK;
+}
+
+static const char *simSpecName(void)
+{
+  switch (SimSpectrum)
+  {
+    case SIM_SPEC_PFTBA: return "PFTBA";
+    case SIM_SPEC_AIR: return "AIR";
+    case SIM_SPEC_PFTBA | SIM_SPEC_AIR: return "BOTH";
+    default: return "NONE";
+  }
+}
+
+void GetSimSpectrum(void)
+{
+  SendACKonly;
+  if (!SerialMute) serial->println(simSpecName());
+}
+
+// STSIMSIG,gain sets the signal gain, 0 to 100, 1 is the default
+void SetSimSigGain(char *gain)
+{
+  String token = gain;
+  float g = token.toFloat();
+  if ((g < 0) || (g > 100)) BADARG;
+  SimSigGain = g;
+  SendACK;
+}
+
+void GetSimSigGain(void)
+{
+  SendACKonly;
+  if (!SerialMute) serial->println(SimSigGain, 3);
 }
 
 // Swaps the simulated QUAD for a module of the other revision, as if the board was changed and
@@ -313,6 +432,10 @@ void GetSimQUADrev(void)
 }
 #else
 void SetSimQUADrev(int rev) { BADARG; }
+void SetSimSpectrum(char *spec) { BADARG; }
+void GetSimSpectrum(void) { BADARG; }
+void SetSimSigGain(char *gain) { BADARG; }
+void GetSimSigGain(void) { BADARG; }
 
 void GetSimQUADrev(void)
 {
@@ -459,6 +582,10 @@ void ReportSimModules(void)
     serial->println("");
   }
   if (NUM_SIM_MODULES == 0) serial->println("none");
+#if SimQUAD
+  serial->print("QUAD spectrum (STSIMSPEC, STSIMSIG): "); serial->print(simSpecName());
+  serial->print(", gain "); serial->println(SimSigGain, 3);
+#endif
 #if SimElectrometer
   SimElectReport();
 #endif

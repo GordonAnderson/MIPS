@@ -147,6 +147,10 @@ const Commands  CmdArray[] = 	{
   {"STSIMQREV", CMDfunction, 1, (char *)SetSimQUADrev},   // TestMode build: swap the simulated QUAD for a Rev 1 or 3
                                                           // module with default settings, NAK if no QUAD (SimQUAD)
   {"GTSIMQREV", CMDfunction, 0, (char *)GetSimQUADrev},   // TestMode build: returns the QUAD revision, 0 if none
+  {"STSIMSPEC", CMDfunctionStr, 1, (char *)SetSimSpectrum}, // TestMode build: QUAD spectrum, PFTBA, AIR, BOTH or NONE
+  {"GTSIMSPEC", CMDfunction, 0, (char *)GetSimSpectrum},  // TestMode build: returns the QUAD spectrum selection
+  {"STSIMSIG", CMDfunctionStr, 1, (char *)SetSimSigGain},  // TestMode build: QUAD spectrum signal gain, 0 to 100, default 1
+  {"GTSIMSIG", CMDfunction, 0, (char *)GetSimSigGain},    // TestMode build: returns the QUAD spectrum signal gain
 #endif
   {"GAENA", CMDbool, 0, (char *)&MIPSconfigData.UseAnalog}, // Print the UseAnalog flag, true or false
   {"SAENA", CMDbool, 1, (char *)&MIPSconfigData.UseAnalog}, // Sets the UseAnalog flag, true or false

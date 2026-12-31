@@ -85,6 +85,14 @@ float SimQUADswr(int freq);
 // present RF and resolving DC, and the matching ADC sum over the given number of samples.
 float SimQUADsignal(int b);
 int   SimQUADadcSum(int b, int samples);
+// Spectrum selection, STSIMSPEC,PFTBA|AIR|BOTH|NONE (default BOTH), and the signal gain,
+// STSIMSIG,0 to 100 (default 1). GTSIMSPEC / GTSIMSIG return them.
+#define SIM_SPEC_PFTBA 1
+#define SIM_SPEC_AIR   2
+void  SetSimSpectrum(char *spec);
+void  GetSimSpectrum(void);
+void  SetSimSigGain(char *gain);
+void  GetSimSigGain(void);
 void  SetSimQUADrev(int rev);               // STSIMQREV,1|3: swap the simulated QUAD for a Rev 1 or Rev 3 module
 void  GetSimQUADrev(void);                   // GTSIMQREV, returns the QUAD revision, 0 if there is no QUAD
 
