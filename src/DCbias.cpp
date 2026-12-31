@@ -1757,7 +1757,7 @@ void SetDCbiasDACtwiADD(int board, int add)
 // board = 0 thru 3
 void ReportDCbiasSuppplies(int board)
 {
-    if((DCbDarray[board] == NULL) || (board < 0) || (board >3)) BADARG;
+  if((board < 0) || (board > 3) || (DCbDarray[board] == NULL)) BADARG;
   if((DCbDarray[board]->DACadr & 0xFE) != 0x10)
   {
      SetErrorCode(ERR_NOTSUPPORTED);

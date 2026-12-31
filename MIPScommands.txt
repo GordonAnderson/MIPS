@@ -1281,8 +1281,8 @@ RF amp / quad auto tune
 Configutation commands
   SRFAREV3          Set selected module to rev 3, adjust initial calibration parameters
   CALRFAPS          Calibrates the Rev 3 pole power supplies
-  GRFAPV            Rev 3, returns a pole readback voltage, module,pole. Pole 1 or 2
-  GRFAHV            Rev 3, returns a supply readback voltage, module,POS|NEG
+  GRFAPV            Returns a pole readback voltage, module,pole. Pole 1 or 2. Rev 1/2 use the DC bias channels
+  GRFAHV            Returns a supply readback voltage, module,POS|NEG. Rev 1/2 return ON|OFF
   SRFARBADR         Rev 3, set the readback ADC TWI address, module,address. Decimal,
                     default 32 (0x20). Saved with SAVEM,RFA
   GRFARBADR         Rev 3, return the readback ADC TWI address, decimal

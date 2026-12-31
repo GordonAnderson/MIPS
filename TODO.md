@@ -7,6 +7,12 @@
   - [ ] Offset calibration (recommended): compare once against a known temperature, store the offset (new command plus EEPROM save, per unit)
   - [ ] Longer tracking time for the channel 15 conversion in CPUtemp(), then restore the ADC timing; test whether the reading moves
   - [ ] Or leave it and note in the manual that CPUTEMP only shows changes in temperature
+- [ ] RDCBSPLY (ReportDCbiasSuppplies, DCbias.cpp), AD5593 DC bias supply readback. The board index bounds check order was fixed 2026-12-31; still open:
+  - [ ] HV channel mapping: the DCbiasAD5593init comment says CH2 = +HV, CH3 = -HV; the <100 V branch reads it that way, the 250 V and 500 V branches read CH3 as + and CH2 as -. Confirm against the board schematics
+  - [ ] No error check: AD5593readADC returns -1 on a failed read and the code converts it anyway (about -663 V on a 250 V board)
+  - [ ] No AcquireTWI/ReleaseTWI around the reads, unlike the rest of DCbias.cpp
+  - [ ] Negative rail scaling assumes the logic supply is exactly 3.3 V; CH4 measures it and could be used
+  - [ ] TestMode: AD5593readADC returns 0, so RDCBSPLY prints bogus values in the simulator
 
 ## Functional tests
 - [ ] Lab test the rest of the 2026-12-01 dev fixes: LOADMOD with FORCE and LOADALL (they write module EEPROM, not run on the calibrated test MIPS), board B (SAVEMOD/SAVEALL/LOADALL; the test MIPS has no modules on board B), NAK 138 on a full card, ESI gating on board B (channels 3, 4) and on a Rev 7 ESI (relay mapping changed). The read-only part passed on 2026-12-02, see Done

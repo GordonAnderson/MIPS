@@ -421,8 +421,8 @@ const Commands  RFAMPCmdArray[] = {
 // Configutation commands
   {"SRFAREV3", CMDfunction, 1, (char *)setRFArev3},          // Set selected module to rev 3, adjust initial calibration parameters
   {"CALRFAPS", CMDfunction, 1, (char *)calRFApoleSupplies},  // Calibrates the Rev 3 pole power supplies
-  {"GRFAPV",   CMDfunction, 2, (char *)RFAgetPoleV},         // Rev 3, returns a pole readback voltage, module,pole. Pole 1 or 2
-  {"GRFAHV",   CMDfunctionStr, 2, (char *)RFAgetHV},         // Rev 3, returns a supply readback voltage, module,POS|NEG
+  {"GRFAPV",   CMDfunction, 2, (char *)RFAgetPoleV},         // Returns a pole readback voltage, module,pole. Pole 1 or 2. Rev 1/2 use the DC bias channels
+  {"GRFAHV",   CMDfunctionStr, 2, (char *)RFAgetHV},         // Returns a supply readback voltage, module,POS|NEG. Rev 1/2 return ON|OFF
   {"SRFARBADR",CMDfunction, 2, (char *)RFAsetRBadr},         // Rev 3, set the readback ADC TWI address, module,address. Decimal,
                                                             // default 32 (0x20). Saved with SAVEM,RFA
   {"GRFARBADR",CMDfunction, 1, (char *)RFAgetRBadr},         // Rev 3, return the readback ADC TWI address, decimal
@@ -1127,6 +1127,22 @@ static void RFAupdatePoles(int brd)
    Set_18bitDAC(brd, RFAcpldCS_P2, Value2Counts(-rdc + bias,&RFAarray[brd]->DACresDCCtrl[1],1.0,RFAdac18BITMAX));
 }
 
+// Rev 1/2 drive the poles from two adjacent DC bias channels, pole 1 on DCBchan and pole 2 on
+// DCBchan+1. Both have to be on the same DC bias board, the code indexes DCCD[firstch+1] on the
+// board that holds DCBchan, so a DCBchan on a board's last channel would index past the end of
+// DCCD[] (into DCoffset). Returns false if DCBchan does not name a valid pair, else the board
+// and the first channel's index on it.
+static bool RFAdcbPair(int brd, int *bd, int *firstch)
+{
+   int b = DCbiasCH2Brd(RFAarray[brd]->DCBchan - 1);
+   if(b == -1) return false;
+   int ch = (RFAarray[brd]->DCBchan - 1) & 0x07;
+   if((ch + 1) >= DCbDarray[b]->NumChannels) return false;
+   if(bd != NULL) *bd = b;
+   if(firstch != NULL) *firstch = ch;
+   return true;
+}
+
 void SetPoleBias(int brd, float value)
 {
    if(RFAarray[brd]->Rev == 3)
@@ -1135,10 +1151,9 @@ void SetPoleBias(int brd, float value)
      return;
    }
    // Set the PoleBias value
-   int bd = DCbiasCH2Brd(RFAarray[brd]->DCBchan-1);
-   if(bd != -1)
+   int bd, firstch;
+   if(RFAdcbPair(brd, &bd, &firstch))
    {
-     int firstch = (RFAarray[brd]->DCBchan-1) & 0x07;
      float rdc = RFAarray[brd]->ResolvingDC;
      if(!ResolvingDCenable) rdc = 0;
      DCbDarray[bd]->DCoffset.VoltageSetpoint =  value;
@@ -1162,10 +1177,9 @@ void SetResolvingDC(int brd, float value, bool now = false)
      return;
    }
    // Set the ResolvingDC value
-   int bd = DCbiasCH2Brd(RFAarray[brd]->DCBchan-1);
-   if(bd != -1)
+   int bd, firstch;
+   if(RFAdcbPair(brd, &bd, &firstch))
    {
-     int firstch = (RFAarray[brd]->DCBchan-1) & 0x07;
      if(!ResolvingDCenable) value = 0;
      DCbDarray[bd]->DCCD[firstch].VoltageSetpoint =  value + DCbDarray[bd]->DCoffset.VoltageSetpoint;
      DCbDarray[bd]->DCCD[firstch+1].VoltageSetpoint = -value + DCbDarray[bd]->DCoffset.VoltageSetpoint;
@@ -1193,7 +1207,7 @@ void SetResolvingDC(int brd, float value, bool now = false)
 bool RFAresolvingDCReady(int brd)
 {
    if(RFAarray[brd]->Rev == 3) return true;
-   return DCbiasCH2Brd(RFAarray[brd]->DCBchan - 1) != -1;
+   return RFAdcbPair(brd, NULL, NULL);
 }
 
 // This is the RF amp processing loop, called by the task scheduler 10 times
@@ -2146,6 +2160,9 @@ void RFAsetDCBchan(int Module, int value)
 
   if((b = RFAmodule2board(Module)) == -1) return;
   if((value < 1) || (value > NumberOfDCChannels)) BADARG;
+  // Pole 2 is value+1 and has to be on the same DC bias board, see RFAdcbPair
+  int bd = DCbiasCH2Brd(value - 1);
+  if((bd == -1) || ((((value - 1) & 0x07) + 1) >= DCbDarray[bd]->NumChannels)) BADARG;
   RFAarray[b]->DCBchan = value;
   SendACK;
 }
@@ -2592,30 +2609,48 @@ static int RFArev3Board(int module)
   return b;
 }
 
-// GRFAPV,module,pole returns the pole 1 or pole 2 voltage
+// GRFAPV,module,pole returns the pole 1 or pole 2 voltage. Rev 3 reports its on board readback
+// ADC. Rev 1/2 report the DC bias channel readbacks the DC bias loop already keeps, pole 1 is
+// DCBchan and pole 2 is DCBchan+1, NAK if DCBchan does not name a valid channel pair.
 void RFAgetPoleV(int module, int pole)
 {
   int b;
 
-  if((b = RFArev3Board(module)) == -1) return;
+  if((b = RFAmodule2board(module)) == -1) return;
   if((pole < 1) || (pole > 2)) BADARG;
-  if(!RFAstates[b]->RBok) ERR(ERR_RFARBFAIL);
+  if(RFAarray[b]->Rev == 3)
+  {
+    if(!RFAstates[b]->RBok) ERR(ERR_RFARBFAIL);
+    SendACKonly;
+    if(!SerialMute) serial->println(RFAstates[b]->PoleV[pole-1],1);
+    return;
+  }
+  int bd, firstch;
+  if(!RFAdcbPair(b, &bd, &firstch)) ERR(ERR_INVALIDCHAN);
   SendACKonly;
-  if(!SerialMute) serial->println(RFAstates[b]->PoleV[pole-1],1);
+  if(!SerialMute) serial->println(DCbiasStates[bd]->Readbacks[firstch + pole - 1],1);
 }
 
-// GRFAHV,module,POS|NEG returns the HV+ or HV- supply voltage
+// GRFAHV,module,POS|NEG returns the HV+ or HV- supply voltage on Rev 3. Rev 1/2 have no supply
+// readback, they return ON or OFF from the DC bias supply enable line (both rails). The pin is
+// read directly, not through IsPowerON, which counts down MonitorDelay on every call.
 void RFAgetHV(char *Module, char *rail)
 {
   int    b;
   float  v;
   String token = Module;
 
-  if((b = RFArev3Board(token.toInt())) == -1) return;
+  if((b = RFAmodule2board(token.toInt())) == -1) return;
   token = rail;
+  if((token != "POS") && (token != "NEG")) BADARG;
+  if(RFAarray[b]->Rev != 3)
+  {
+    SendACKonly;
+    if(!SerialMute) serial->println(digitalRead(PWR_ON) == LOW ? "ON" : "OFF");
+    return;
+  }
   if(token == "POS") v = RFAstates[b]->HVP;
-  else if(token == "NEG") v = RFAstates[b]->HVN;
-  else BADARG;
+  else v = RFAstates[b]->HVN;
   if(!RFAstates[b]->RBok) ERR(ERR_RFARBFAIL);
   SendACKonly;
   if(!SerialMute) serial->println(v,1);
