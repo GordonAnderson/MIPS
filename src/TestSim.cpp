@@ -16,6 +16,7 @@
 //   Board A, 0x54  ESI, 2 channels                      SimESI, default on
 //   Board B, 0x50  RF QUAD, Rev 1 or Rev 3              SimQUAD = 1 or 3, default off
 //   Board B, 0x52  DC bias, channels 9-16               SimDCbias = 2
+//   TWI1,    0x20  IsolatedElectrometer                 SimElectrometer, default off (TestSimElect.cpp)
 //
 // Gordon Anderson, November 2026
 //
@@ -71,8 +72,6 @@ static SimModule simModules[] = {
 #define NUM_SIM_MODULES (sizeof(simModules) / sizeof(simModules[0]) - 1)
 
 #if SimQUAD
-#define SIM_QUAD_BRD  1
-
 // Fills simQUAD with the defaults for a Rev 1 or Rev 3 module. Rev 3 takes the same settings
 // SRFAREV3 (setRFArev3 in RFamp.cpp) makes, keep the two in step. Rev 1 resolving DC goes through
 // DC bias channels 9 and 10 when the board B DC bias module is simulated, so QSCAN works out of the box.
@@ -460,6 +459,9 @@ void ReportSimModules(void)
     serial->println("");
   }
   if (NUM_SIM_MODULES == 0) serial->println("none");
+#if SimElectrometer
+  SimElectReport();
+#endif
   serial->print("MIPS name (SNAME): "); serial->println(MIPSconfigData.Name);
   serial->print("Readback noise scale (STSIMNOISE): "); serial->println(SimNoiseScale);
   serial->print("Simulated input (STSIMDI, STSIMDIJIT): ");

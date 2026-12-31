@@ -12,6 +12,7 @@
 //   SimDCbias        0, 1 or 2 DC bias boards, A 0x52 (ch 1-8) and B 0x52 (ch 9-16)
 //   SimESI           0 or 1, ESI at board A 0x54
 //   SimQUAD          0 = none, 1 or 3 = RF QUAD Rev 1 or Rev 3 at board B 0x50 (STSIMQREV changes it)
+//   SimElectrometer  0 or 1, IsolatedElectrometer on TWI1 (Wire1) at 0x20, reads the QUAD spectrum
 //   SimName          default MIPS name, a quoted string, e.g. -DSimName=\"MIPS-SIM\"
 #ifndef SimRFdriver
 #define SimRFdriver 1
@@ -25,6 +26,11 @@
 #ifndef SimQUAD
 #define SimQUAD 0
 #endif
+#ifndef SimElectrometer
+#define SimElectrometer 0
+#endif
+#define SIM_QUAD_BRD    1       // The simulated QUAD is on board B
+#define SIM_ELECT_ADDR  0x20    // Simulated electrometer TWI1 address, the SQSEADD default (32)
 #if (SimRFdriver < 0) || (SimRFdriver > 1)
 #error "SimRFdriver must be 0 or 1"
 #endif
@@ -36,6 +42,9 @@
 #endif
 #if (SimQUAD != 0) && (SimQUAD != 1) && (SimQUAD != 3)
 #error "SimQUAD must be 0, 1 or 3"
+#endif
+#if (SimElectrometer < 0) || (SimElectrometer > 1)
+#error "SimElectrometer must be 0 or 1"
 #endif
 
 // Simulated module EEPROMs. Return the same codes as the real functions: 0 = OK, 2 = no device
@@ -78,6 +87,15 @@ float SimQUADsignal(int b);
 int   SimQUADadcSum(int b, int samples);
 void  SetSimQUADrev(int rev);               // STSIMQREV,1|3: swap the simulated QUAD for a Rev 1 or Rev 3 module
 void  GetSimQUADrev(void);                   // GTSIMQREV, returns the QUAD revision, 0 if there is no QUAD
+
+// Simulated IsolatedElectrometer (SimElectrometer builds only, src/TestSimElect.cpp). The TWI1 helpers,
+// TWI1CMD and TWI1SCAN route its address here instead of to Wire1; anything else still goes to the bus.
+bool SimElectPresent(uint8_t add);                           // True for the simulated electrometer's address
+bool SimElectSend(uint8_t cmd);                              // Binary command byte, TWI1sendCmd
+bool SimElectRead(uint8_t cmd, uint8_t *buf, int n);         // Binary read, TWI1readCmd
+void SimElectLine(const char *line);                         // ASCII command line (TWI1CMD), the reply goes to the host
+void SimElectHWtrigger(void);                                // LT trigger pulse (SQSETRG HW)
+void SimElectReport(void);                                   // TSIM lines
 
 // TSIM command: lists the simulated modules
 void ReportSimModules(void);

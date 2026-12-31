@@ -1267,6 +1267,9 @@ bool QUADelectTrigger(int brd)
     digitalWrite(LT, HIGH);
     delayMicroseconds(QUADelectTRIGPULSEuS);
     digitalWrite(LT, LOW);
+#if defined(TestMode) && SimElectrometer
+    SimElectHWtrigger();                                 // Simulated electrometer, see TestSimElect.cpp
+#endif
     ok = true;
   }
   else if(sp->AcqSrc == QUADsrcCOUNT) ok = countWrite(sp->CountAdd, QC_REG_CONTROL, countCtl[brd] | QC_CTL_SOFTTRIG);

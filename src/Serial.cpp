@@ -1135,6 +1135,9 @@ void TWI1scan(void)
 #endif
       Wire1.beginTransmission(i*16 + j);
       error = Wire1.endTransmission();
+#if defined(TestMode) && SimElectrometer
+      if(SimElectPresent(i*16 + j)) error = 0;          // Simulated electrometer, see TestSimElect.cpp
+#endif
       if(error == 0) sprintf(sbuf,"%02x ",i*16 + j);
       else sprintf(sbuf,"%s ", "--");
       serial->print(sbuf);
@@ -1413,6 +1416,23 @@ void TWI1scmd(void)
     sToken = Token;
     addr = sToken.toInt();
     GetToken(true);
+#if defined(TestMode) && SimElectrometer
+    // Simulated electrometer, see TestSimElect.cpp: take the line the same way and answer it here
+    if(SimElectPresent(addr))
+    {
+      char line[32];
+      int  n = 0;
+      while(n < 29)
+      {
+        ch = RB_Get(&RB);
+        if((ch == (char)0xFF) || (ch == '\n')) break;
+        line[n++] = ch;
+      }
+      line[n] = 0;
+      SimElectLine(line);
+      return;
+    }
+#endif
     // Send the command to TWI device
     Wire1.beginTransmission(addr);
     Wire1.write(TWI_CMD);

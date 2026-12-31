@@ -154,8 +154,10 @@ A runtime command saved in flash was not used because the firmware upload erases
 | `SimDCbias` | 0, 1, 2 | 2 | DC bias, A 0x52 (ch 1-8), B 0x52 (ch 9-16) |
 | `SimESI` | 0, 1 | 1 | ESI, A 0x54 |
 | `SimQUAD` | 0, 1, 3 | 0 | RF QUAD Rev 1 or Rev 3, B 0x50 |
+| `SimElectrometer` | 0, 1 | 0 | IsolatedElectrometer, TWI1 0x20 |
 
-`platformio.ini` lists them with `SimQUAD=1`, so the dueTest build includes a Rev 1 QUAD.
+`platformio.ini` lists them with `SimQUAD=1` and `SimElectrometer=1`, so the dueTest build includes a
+Rev 1 QUAD and the electrometer.
 
 **MIPS name.** `-DSimName=\"name\"` (19 characters at most) sets the default name of a TestMode
 build (`MIPSdefaultName` in `src/Variants.cpp`). `SNAME` + `SAVE` still work, but the saved copy in
@@ -217,7 +219,41 @@ Tested December 31, 2026, 500 samples a point (`SADCSAMPS,500`), closed loop, `S
 - `RFAACQ` at 68.5, 69.2, 100, 219.4: each call returns the previous point, 152, 2951, 20, 1491.
 - The release (`dueUSB`) firmware again differs only in the `__TIME__` build stamp.
 
-Still to do for the QUAD: the simulated Isolated Electrometer on TWI1 0x20 (`SQSSRC ELECT`).
+**Isolated Electrometer** (added December 31, 2026; `src/TestSimElect.cpp`, `SimElectrometer`):
+- Answers at TWI1 0x20 (the `SQSEADD` default, 32), modelled on IsolatedElectrometer version 1.2.
+  The hooks are in `TWI1sendCmd` / `TWI1readCmd` (`src/TWIext.cpp`), `TWI1CMD` and `TWI1SCAN`
+  (`src/Serial.cpp`) and the LT trigger in `QUADelectTrigger`; only address 0x20 is routed to the
+  simulation, anything else still goes to the Wire1 bus.
+- Binary: 0x0B trigger, 0x09 config, 0x0A zero; reads 0x83 mode, 0x84 gain, 0x85 polarity, 0x86
+  range, 0x89 trigger state, 0x8A count, 0x8B count + sum, 0x8C zero, 0xA1 ADC, 0xA2 current.
+- ASCII (`TWI1CMD,32,<command>`), with the real 0x06 ACK and `0x15 ?` NAK replies: GVER, ?NAME,
+  SMODE/GMODE, CONFIG, STRIG, GTRIGST, GTRIGCNT, GTRIGMIS, GCFGERR, RSUM, RADC, RCUR, SSRATE/GSRATE/
+  GSRATEA, SANUMS/GANUMS, SNUMP/GNUMP, SFILTER/GFILTER, SBIAS/GBIAS, SGAIN/GGAIN (1 to 32, powers
+  of 2), ZERO/GZEROST, SZERO/GZERO, SPOL/GPOL, SRNG/GRNG, SCLIP/GCLIP, ?CALF, GTWIADD, SAVE,
+  RESTORE. Anything else NAKs.
+- Starts in mode 2 (continuous) like the real one, so the host must send `SMODE 1`. A burst
+  takes SNUMP / SSRATE + 0.2 mS; a trigger while busy is counted as missed. The burst sum is the
+  QUAD spectrum at the trigger: about 1600 counts a sample per unit of signal at gain 1 (m/z 69
+  at Res 1 is about 1050), times the gain, times 1000 on the pA range, limited to 4095, plus a
+  2 count baseline and noise. Settings are in RAM. `TSIM` shows the mode, bursts and misses.
+
+Tested on a bare Due, December 31, 2026 (`SNUMP 100`, `SSRATE 100000`, closed loop, Res 1):
+- `TWI1CMD,32,GVER`, `GMODE` 2, `GTRIGST` IDLE; an unknown command and `SGAIN 3` NAK. `TWI1SCAN`
+  shows 0x20 (a bare Due's empty Wire1 also gives false ACKs at 0x0A, 0x0F, 0x14 and so on,
+  not from the simulation).
+- `SQSSRC,1,ELECT` in mode 2: `QSCAN` NAKs, GERR 133.
+- `SMODE 1`, `SQSETRG,1,TWI`, 60 to 75 by 0.1 (151 points, 0.5 s): peak at 69.1, 1054 a sample;
+  `GTRIGCNT` up by 151, `GTRIGMIS` 0. `GQSESTAT,1` reports the timing.
+- `SQSETRG,1,HW`, 210 to 225: 219.4 at 529 with the isotope at 220.5, count up by 151.
+- `SGAIN 4`: the 69 peak clips at 4095.
+- `SQSEINIT,1` then `RFAACQ` at 68.5, 69.2, 100, 219.4, 219.4: 0, then the previous point each
+  time, 50, 1045, 3, 527 a sample.
+- Timeout (`SNUMP 5000`, `SSRATE 100`, `SQSETMO,1,100`): header, no points, abort trailer 0xEB,
+  GERR 134; the burst completed later with no miss.
+- The release (`dueUSB`) firmware again differs only in the `__TIME__` build stamp.
+
+Not simulated: QUADcount (`SQSSRC COUNT`), the binary set commands that carry data (0x03 to
+0x08, 0x0C), and the electrometer's own flash (`SAVE` only ACKs).
 
 ## Remaining work
 
@@ -228,7 +264,7 @@ Done for DC bias, RF driver and ESI (above). Still to do, using the same pattern
 - **Selectable set.** Done with build flags (above), December 31, 2026.
 - **Readback error injection.** A test command that offsets a chosen readback, so the host's trip
   and alarm handling (DC bias supply trip, ESI current trip) can be tested.
-- **More modules, in order:** Isolated Electrometer for the RF QUAD (in progress, above); Twave and ARB;
+- **More modules, in order:** Twave and ARB;
   FAIMS, HVPS and filament (replacing the `TestFilament` special case). Modules that talk to their
   own processor over TWI (ARB, RF QUAD, FAIMSfb, DCB switch, model 2 RF driver) also need a stub
   for their TWI command interface that ACKs writes and returns stored values.

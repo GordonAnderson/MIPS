@@ -18,6 +18,7 @@
 #include "Variants.h"
 
 #include "AtomicBlock.h"
+#include "TestSim.h"
 int  SelectedBoard(void);
 void SelectBoard(int8_t Board);
 
@@ -846,6 +847,9 @@ int TWIreadLine(Twi *twi, uint8_t addr, char *buf, int maxlen)
 // TWI1readCmd writes the single command byte cmd, then reads n bytes into buf.
 bool TWI1sendCmd(uint8_t add, uint8_t cmd)
 {
+#if defined(TestMode) && SimElectrometer
+  if(SimElectPresent(add)) return SimElectSend(cmd);     // Simulated electrometer, see TestSimElect.cpp
+#endif
   Wire1.beginTransmission(add);
   Wire1.write(cmd);
   return (Wire1.endTransmission() == 0);
@@ -853,6 +857,9 @@ bool TWI1sendCmd(uint8_t add, uint8_t cmd)
 
 bool TWI1readCmd(uint8_t add, uint8_t cmd, uint8_t *buf, int n)
 {
+#if defined(TestMode) && SimElectrometer
+  if(SimElectPresent(add)) return SimElectRead(cmd, buf, n);
+#endif
   if(!TWI1sendCmd(add, cmd)) return false;
   if(Wire1.requestFrom((int)add, n) != n) return false;
   for(int i=0;i<n;i++) buf[i] = Wire1.read();
