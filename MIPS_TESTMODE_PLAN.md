@@ -191,8 +191,33 @@ Tested on a bare Due, December 31, 2026, with `SimName` set to `MIPS-SIM`:
 - The release (`dueUSB`) firmware is identical to the build before the change apart from the
   `__TIME__` build stamp in `MIPS.cpp`.
 
-Still to do for the QUAD: a synthetic spectrum for `QSCAN` and `RFAACQ` (PFTBA peaks), and the
-simulated Isolated Electrometer on TWI1 0x20 (`SQSSRC ELECT`).
+**Synthetic spectrum** (added December 31, 2026; `SimQUADsignal` / `SimQUADadcSum` in
+`src/TestSim.cpp`, hooks in `QUADscanAcquire` and `RFAacquire`):
+- PFTBA peaks at 69, 131, 219, 264, 414, 502 and 614 (relative 100, 45, 50, 10, 3, 8, 2 %), each
+  with its 13C isotope peak 1 amu higher (1.1 % per carbon).
+- The real ADC still acquires (on an unconnected input), so the scan timing is real; the sum is
+  then replaced. For `RFAACQ` the value is latched at the trigger and returned on the next call,
+  as the real ADC does. `RFAACQ` needs `ADCRBINIT` first, as on hardware.
+- The spectrum comes from what the firmware commands, not from the settings directly: the apex
+  mass from the real RF level (inverse of `QUADupdate`), the peak width from U/V (Dawson,
+  `QUADresWIDTH`), so the calibration table, `SQCRSF`, `SRDCENA`, the DC supply and Rev 1's DC bias
+  channel all act as on a real system. With no resolving DC it is RF only: every ion above the low
+  mass cutoff (0.706/0.908 of the set mass) passes.
+- The simulated quad is 0.1 % larger than its Ro, so peaks appear 0.2 % high (614 at about 615),
+  which gives the mass calibration table something to correct.
+- Scale: about 3000 counts a sample at m/z 69 with Res 1, 20 count baseline, noise 2 counts plus
+  1 % (times `STSIMNOISE`), limited to 4095. Transmission falls as the peak narrows.
+
+Tested December 31, 2026, 500 samples a point (`SADCSAMPS,500`), closed loop, `SDCPWR,ON`:
+- 50 to 650 by 0.5, Res 1 (1201 points, 5.0 s): peaks at 69.0, 131.5, 219.5, 264.5, 415.0, 503.0,
+  615.0 (2620, 900, 1482, 323, 95, 258, 59 counts a sample), baseline 18.
+- 67 to 72 by 0.05: 69.2 at 3022 with the isotope at 70.2; Res 0.5 gives 2248, narrower.
+- `SRDCENA,FALSE`: RF only, steps down as the cutoff passes each peak.
+- Rev 3 (`STSIMQREV,3`): 219.4 at 1506, isotope 220.4.
+- `RFAACQ` at 68.5, 69.2, 100, 219.4: each call returns the previous point, 152, 2951, 20, 1491.
+- The release (`dueUSB`) firmware again differs only in the `__TIME__` build stamp.
+
+Still to do for the QUAD: the simulated Isolated Electrometer on TWI1 0x20 (`SQSSRC ELECT`).
 
 ## Remaining work
 
@@ -203,7 +228,7 @@ Done for DC bias, RF driver and ESI (above). Still to do, using the same pattern
 - **Selectable set.** Done with build flags (above), December 31, 2026.
 - **Readback error injection.** A test command that offsets a chosen readback, so the host's trip
   and alarm handling (DC bias supply trip, ESI current trip) can be tested.
-- **More modules, in order:** RF QUAD spectrum and Isolated Electrometer (in progress, above); Twave and ARB;
+- **More modules, in order:** Isolated Electrometer for the RF QUAD (in progress, above); Twave and ARB;
   FAIMS, HVPS and filament (replacing the `TestFilament` special case). Modules that talk to their
   own processor over TWI (ARB, RF QUAD, FAIMSfb, DCB switch, model 2 RF driver) also need a stub
   for their TWI command interface that ACKs writes and returns stored values.

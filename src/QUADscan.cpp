@@ -18,6 +18,7 @@
 #include "TWIext.h"
 #include "DCbias.h"
 #include "RFAmzInput.h"
+#include "TestSim.h"
 #include <stddef.h>
 
 // Number of bytes the CRC covers: everything up to but NOT including the CRC field.
@@ -1394,7 +1395,15 @@ static bool QUADscanAcquire(int b, int *sum)
     return true;
   }
   if(!ADCrbTrigger()) return false;
+#if defined(TestMode) && SimQUAD
+  // Simulated module, see TestSim.cpp: the real ADC acquires (on an unconnected input) so the
+  // timing is real, then the sum is replaced with the synthetic spectrum at this point
+  if(!ADCfindSum(sum)) return false;
+  *sum = SimQUADadcSum(b, ADCnumsamples);
+  return true;
+#else
   return ADCfindSum(sum);
+#endif
 }
 
 static void QUADscanSendHeader(int numPoints, int scanNum, bool last)

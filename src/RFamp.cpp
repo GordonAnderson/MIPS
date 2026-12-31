@@ -115,6 +115,7 @@ void RFA_loop(void);
 static void RFArev3Readbacks(int brd);
 #ifdef TestMode
 static void RFAsimMonitor(int brd);
+static int  RFAsimSum = 0;    // RFAACQ, the synthetic sum latched at the trigger
 #endif
 void AddMainMenuEntry(MenuEntry *me);
 // Calibration read functions (defined later in RFamp.cpp)
@@ -2001,13 +2002,22 @@ void RFAacquire(void)
     // Read the digitizer vector sum. sum is preset to 0 because ADCfindSum leaves it
     // untouched when no vector has been recorded yet or the acquire timed out; the
     // first call of a scan always takes that path.
+    #if defined(TestMode) && SimQUAD
+    // Simulated module, see TestSim.cpp: the sum is the synthetic spectrum value latched when
+    // the previous point was triggered
+    if(ADCfindSum(&sum)) sum = RFAsimSum;
+    #else
     ADCfindSum(&sum);
+    #endif
     // Set the quadrupole for this point
     RFAsetScanPoint(b, mz, delta);
     // Wait for settings to stabalize
     if(dwell > 0) delay(dwell);
     // Trigger the ADC
     ADCrbTrigger();
+    #if defined(TestMode) && SimQUAD
+    RFAsimSum = SimQUADadcSum(b, ADCnumsamples);
+    #endif
     // Output the last sum
     serial->println(sum);
     return;

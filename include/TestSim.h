@@ -72,7 +72,11 @@ void GetSimRPTfreq(void);                    // GRPTF, returns the RPT input's s
 // SIM_QUAD_F0 for auto tune (RFAAT) to find; SWR is lowest at the resonance.
 float SimQUADlevel(float drive, int freq);
 float SimQUADswr(int freq);
-void  SetSimQUADrev(int rev);                // STSIMQREV,1|3: swap the simulated QUAD for a Rev 1 or Rev 3 module
+// Synthetic PFTBA spectrum (SimQUAD builds only): the relative ion signal for QUAD board b at its
+// present RF and resolving DC, and the matching ADC sum over the given number of samples.
+float SimQUADsignal(int b);
+int   SimQUADadcSum(int b, int samples);
+void  SetSimQUADrev(int rev);               // STSIMQREV,1|3: swap the simulated QUAD for a Rev 1 or Rev 3 module
 void  GetSimQUADrev(void);                   // GTSIMQREV, returns the QUAD revision, 0 if there is no QUAD
 
 // TSIM command: lists the simulated modules

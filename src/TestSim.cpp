@@ -29,6 +29,7 @@
 #include "Serial.h"
 #include "Errors.h"
 #include "DIO.h"
+#include "QUADscan.h"
 #include <Arduino.h>
 
 #define SIM_EEPROM_SIZE 512
@@ -196,6 +197,91 @@ float SimQUADswr(int freq)
 }
 
 #if SimQUAD
+// Synthetic spectrum: PFTBA (perfluorotributylamine), the usual quadrupole tuning compound, with
+// the 13C isotope peak 1 amu above each main peak (1.1% per carbon atom).
+typedef struct { float mz; float intensity; int carbons; } SimPeak;
+static const SimPeak simPFTBA[] = {
+  { 69.0, 1.00,  1},    // CF3
+  {131.0, 0.45,  3},    // C3F5
+  {219.0, 0.50,  4},    // C4F9
+  {264.0, 0.10,  5},    // C5F10N
+  {414.0, 0.03,  8},    // C8F16N
+  {502.0, 0.08,  9},    // C9F20N
+  {614.0, 0.02, 12},    // C12F24N
+};
+#define SIM_NUM_PEAKS  (sizeof(simPFTBA) / sizeof(simPFTBA[0]))
+
+// The simulated quad is 0.1% larger than its Ro setting, so the peaks appear 0.2% high in
+// commanded m/z (614 at about 615.2) and the mass calibration table has something to correct.
+#define SIM_QUAD_RO_ERROR  1.001
+#define SIM_APEX_A         0.16784    // U/V0-p at the stability diagram apex
+#define SIM_RFONLY_CUTOFF  (0.706 / 0.908)  // RF only, the low mass cutoff as a fraction of m
+
+// The relative ion signal for module b at its present settings, 0 to about 2. Uses what the
+// firmware actually commands, so the calibration table, the resolution scaling, SRDCENA and the
+// DC supply all change the spectrum as they would on a real system:
+//   - the mass at the apex follows the real RF level (closed loop: the setpoint up to what 100%
+//     drive gives at this frequency; open loop: the drive), through the inverse of QUADupdate
+//   - the peak width follows U/V: width = m (0.16784 - U/V0-p) / 0.126 (Dawson, see QUADscan.h)
+//   - no DC (SRDCENA FALSE, supply off, Rev 1 with no DC bias channel): RF only, every ion above
+//     the low mass cutoff passes
+// A module that is off, or has no RF, gives 0.
+float SimQUADsignal(int b)
+{
+  RFAdata *q = RFAarray[b];
+  if ((q == NULL) || !q->Enabled) return 0;
+  float maxv = SimQUADlevel(100.0, q->Freq);
+  float vpp  = q->Mode ? SimQUADlevel(q->Drive, q->Freq) : fmin(q->SetPoint, maxv);
+  if (vpp <= 1.0) return 0;
+  float ro = q->Ro * SIM_QUAD_RO_ERROR / 1000.0;
+  float m  = vpp / (2.0 * 0.000000072226 * (float)q->Freq * (float)q->Freq * ro * ro);
+  // Resolving DC on the poles
+  float u = q->ResolvingDC;
+  bool  dcOn = ResolvingDCenable && (digitalRead(PWR_ON) == LOW) && RFAresolvingDCReady(b);
+  if (!dcOn) u = 0;
+  u = fabs(u);
+  if (u > (q->Rev == 3 ? 600.0 : 250.0)) u = (q->Rev == 3 ? 600.0 : 250.0);   // Supply limits
+  float a = u / (vpp / 2.0);
+  float sig = 0;
+  if (a < 0.001)
+  {
+    // RF only, a high pass filter
+    for (unsigned i = 0; i < SIM_NUM_PEAKS; i++)
+    {
+      if (simPFTBA[i].mz > m * SIM_RFONLY_CUTOFF) sig += simPFTBA[i].intensity;
+      if (simPFTBA[i].mz + 1 > m * SIM_RFONLY_CUTOFF) sig += simPFTBA[i].intensity * 0.011 * simPFTBA[i].carbons;
+    }
+    return sig;
+  }
+  float w = m * (SIM_APEX_A - a) / QUADresWIDTH;   // Base width, amu
+  if (w <= 0.02) return 0;                        // Past the apex, nothing is stable
+  float fwhm = 0.6 * w;
+  float t = w / (w + 0.5);                        // Transmission falls as the peak narrows
+  for (unsigned i = 0; i < SIM_NUM_PEAKS; i++)
+  {
+    for (int iso = 0; iso < 2; iso++)
+    {
+      float dm = (simPFTBA[i].mz + iso) - m;
+      if (fabs(dm) > 3.0 * fwhm) continue;
+      float in = simPFTBA[i].intensity * (iso ? 0.011 * simPFTBA[i].carbons : 1.0);
+      sig += in * t * exp(-2.7726 * dm * dm / (fwhm * fwhm));   // 4 ln 2
+    }
+  }
+  return sig;
+}
+
+// The ADC sum for the synthetic spectrum: about 3000 counts a sample for m/z 69 at 1 amu
+// resolution, a 20 count baseline, noise of 2 counts plus 1% of the signal (times SimNoiseScale),
+// limited to the 12 bit range.
+int SimQUADadcSum(int b, int samples)
+{
+  float s = 20.0 + 4500.0 * SimQUADsignal(b);
+  s += SimNoise(2.0 + 0.01 * s);
+  if (s < 0) s = 0;
+  if (s > 4095) s = 4095;
+  return (int)(s * (float)samples);
+}
+
 // Swaps the simulated QUAD for a module of the other revision, as if the board was changed and
 // the system was restarted: the EEPROM settings (not the mass calibration record) and the live
 // settings go back to the defaults for that revision. Save with SAVEM,RFA to keep it until reset.
