@@ -144,6 +144,9 @@ const Commands  CmdArray[] = 	{
   {"SRPTF", CMDfunctionStr, 1, (char *)SetSimRPTfreq},    // TestMode build: simulate the input set with RPT at this
                                                           // frequency, Hz, 0.01 to 500, 0 stops. NAK if no RPT is set
   {"GRPTF", CMDfunction, 0, (char *)GetSimRPTfreq},       // TestMode build: returns the RPT input's simulated Hz
+  {"STSIMQREV", CMDfunction, 1, (char *)SetSimQUADrev},   // TestMode build: swap the simulated QUAD for a Rev 1 or 3
+                                                          // module with default settings, NAK if no QUAD (SimQUAD)
+  {"GTSIMQREV", CMDfunction, 0, (char *)GetSimQUADrev},   // TestMode build: returns the QUAD revision, 0 if none
 #endif
   {"GAENA", CMDbool, 0, (char *)&MIPSconfigData.UseAnalog}, // Print the UseAnalog flag, true or false
   {"SAENA", CMDbool, 1, (char *)&MIPSconfigData.UseAnalog}, // Sets the UseAnalog flag, true or false

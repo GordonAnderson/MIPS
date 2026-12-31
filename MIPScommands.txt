@@ -46,6 +46,9 @@ General commands
   SRPTF             TestMode build: simulate the input set with RPT at this
                     frequency, Hz, 0.01 to 500, 0 stops. NAK if no RPT is set
   GRPTF             TestMode build: returns the RPT input's simulated Hz
+  STSIMQREV         TestMode build: swap the simulated QUAD for a Rev 1 or 3
+                    module with default settings, NAK if no QUAD (SimQUAD)
+  GTSIMQREV         TestMode build: returns the QUAD revision, 0 if none
   GAENA             Print the UseAnalog flag, true or false
   SAENA             Sets the UseAnalog flag, true or false
   THREADS           List all threads, there IDs, and there last runtimes

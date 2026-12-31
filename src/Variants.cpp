@@ -23,7 +23,15 @@ const uint8_t ModuleAddresses[NumModAdd] = {0x50,0x60,0x62,0x52,0x54,0x56};
 
 softRTC rtc;
 
-MIPSconfigStruct MIPSconfigData = {sizeof(MIPSconfigStruct),"MIPS",2,0,0,1,false,true,1.0,"",false,false,"",50,false,(int)0xA55AE99E,false,false,false,false,0,0,0,0,true,0};
+// A TestMode build can set its own default name with -DSimName=\"name\" (env:dueTest in platformio.ini).
+// The upload erases the flash copy that SAVE makes, so a name set with SNAME lasts only until the next upload.
+#if defined(TestMode) && defined(SimName)
+#define MIPSdefaultName SimName
+#else
+#define MIPSdefaultName "MIPS"
+#endif
+
+MIPSconfigStruct MIPSconfigData = {sizeof(MIPSconfigStruct),MIPSdefaultName,2,0,0,1,false,true,1.0,"",false,false,"",50,false,(int)0xA55AE99E,false,false,false,false,0,0,0,0,true,0};
 
 const TwaveData Twave_Rev1 = {sizeof(TwaveData),"Twave",1,1000000,03,0x10,0x20,0x27,0x69,
                         20.0, 0, 76.53, 905, 0, 1, 0,

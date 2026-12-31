@@ -55,6 +55,7 @@ A `TestMode` build simulates these modules (`src/TestSim.cpp`, `include/TestSim.
 | A | 0x50 | RF driver, model 1 (Rev 3 defaults) | RF 1-2 |
 | A | 0x52 | DC bias, 250 V | DC 1-8 |
 | A | 0x54 | ESI, Rev 1 | HV 1-2 |
+| B | 0x50 | RF QUAD, Rev 1 or 3 (added December 31, 2026, `SimQUAD`) | RFA 1 |
 | B | 0x52 | DC bias, 250 V | DC 9-16 |
 
 `TSIM` lists them and the noise scale. How it works:
@@ -140,17 +141,69 @@ stamps, 1 mS resolution):
 Example: `RPT,R,CHANGE`, `SRPTF,100`, `STSIMDIJIT,2`: about 200 `DIC,R,CHANGED` reports a second, each
 up to 2 mS early or late. `SRPTF,0` stops it.
 
+## Module selection, MIPS name and the RF QUAD (December 31, 2026)
+
+**Module set.** Build flags in `env:dueTest` choose the simulated modules (`include/TestSim.h`
+sets the defaults and rejects bad values at compile time). A flag left out takes its default, and a
+flag given with no value means 1. Modules are found only at power up, so a change needs a rebuild.
+A runtime command saved in flash was not used because the firmware upload erases the flash.
+
+| Flag | Values | Default | Module |
+|---|---|---|---|
+| `SimRFdriver` | 0, 1 | 1 | RF driver, A 0x50 |
+| `SimDCbias` | 0, 1, 2 | 2 | DC bias, A 0x52 (ch 1-8), B 0x52 (ch 9-16) |
+| `SimESI` | 0, 1 | 1 | ESI, A 0x54 |
+| `SimQUAD` | 0, 1, 3 | 0 | RF QUAD Rev 1 or Rev 3, B 0x50 |
+
+`platformio.ini` lists them with `SimQUAD=1`, so the dueTest build includes a Rev 1 QUAD.
+
+**MIPS name.** `-DSimName=\"name\"` (19 characters at most) sets the default name of a TestMode
+build (`MIPSdefaultName` in `src/Variants.cpp`). `SNAME` + `SAVE` still work, but the saved copy in
+flash lasts only until the next upload. `TSIM` shows the name.
+
+**RF QUAD** (`src/RFamp.cpp`, `TestMode` blocks; model in `src/TestSim.cpp`):
+- EEPROM defaults from `RFA_Rev1`. Rev 3 gets the same settings as `SRFAREV3`; `simQUADfill`
+  copies them, so keep it in step with `setRFArev3`. With two DC bias boards, Rev 1 resolving DC
+  uses DC bias channels 9 and 10 (`DCBchan` 9), so `QSCAN` passes its checks without setup.
+- `STSIMQREV,1|3` swaps in a module of the other revision with default settings (live, and in the
+  EEPROM image except the mass calibration record). `GTSIMQREV` returns the live revision (0 with
+  no QUAD). `SRFAREV3` also works.
+- RF level: a tank at 1.000 MHz, 60 kHz bandwidth, 50 Vp-p per % drive at resonance (`SimQUADlevel`).
+  Open loop follows the drive; closed loop follows the setpoint up to what 100 % drive gives.
+  SWR is 1.1 at resonance and rises off it. DC 24 V; power is 1 W idle plus 60 W at 4000 Vp-p; the
+  temperature rises with the power. Same filter as the real readbacks, including auto tune's -1 preset.
+- Rev 3 readbacks: the poles follow the 18 bit DAC settings (resolving DC +/- pole bias, 0 when
+  disabled), limited to the HV supplies, which are +/-600 V while `SDCPWR` is ON and 0 when OFF.
+- Raw ADC reports (`RRFAREV3`, `GRFAPRB`) still show zero counts, and `CALRFAPS` would compute a
+  meaningless calibration that the model ignores.
+
+Tested on a bare Due, December 31, 2026, with `SimName` set to `MIPS-SIM`:
+- `GNAME` returns `MIPS-SIM`; `TSIM` lists the five modules with `RF QUAD, Rev 1`.
+- Closed loop 1000 and 4000 Vp-p settle to the setpoint; open loop 20 % gives 966 Vp-p at 1 MHz
+  and 717 Vp-p at 1.03 MHz.
+- `SRFATUNER,1` from 950 kHz: `Auto tune complete, frequency = 1000000`, no suspect warning,
+  about 75 s, drive left at 25 %.
+- `STSIMQREV,3`: `GRFARBADR` 32, `GRFARBBRD` 1; pole bias 10 V with resolving DC 100 V reads pole 1
+  110.0 V, pole 2 -90.0 V, HV +599.8 / -600.3 V; `SDCPWR,OFF` reads 0. `STSIMQREV,2` NAKs.
+- `QSCAN,1`, 21 points, on Rev 1 and Rev 3: header, 21 points, 0xAE trailer, no error. The point
+  values come from the Due's real ADC on an unconnected input until the synthetic spectrum is added.
+- `GFREEMEM` 27983; the RFamp thread run time is 0 mS.
+- The release (`dueUSB`) firmware is identical to the build before the change apart from the
+  `__TIME__` build stamp in `MIPS.cpp`.
+
+Still to do for the QUAD: a synthetic spectrum for `QSCAN` and `RFAACQ` (PFTBA peaks), and the
+simulated Isolated Electrometer on TWI1 0x20 (`SQSSRC ELECT`).
+
 ## Remaining work
 
 ### 1. More simulated modules and a selectable set
 
 Done for DC bias, RF driver and ESI (above). Still to do, using the same pattern (EEPROM image in
 `simModules[]`, a `TestMode` readback block in the module):
-- **Selectable set.** A host command, for example `STESTMODS,<list>`, saved in `MIPSconfigData`
-  (or a file on the SD card if present) and read by `ScanHardware()`, instead of the fixed table.
+- **Selectable set.** Done with build flags (above), December 31, 2026.
 - **Readback error injection.** A test command that offsets a chosen readback, so the host's trip
   and alarm handling (DC bias supply trip, ESI current trip) can be tested.
-- **More modules, in order:** Twave and ARB; RF QUAD (including `QSCAN` with a synthetic spectrum);
+- **More modules, in order:** RF QUAD spectrum and Isolated Electrometer (in progress, above); Twave and ARB;
   FAIMS, HVPS and filament (replacing the `TestFilament` special case). Modules that talk to their
   own processor over TWI (ARB, RF QUAD, FAIMSfb, DCB switch, model 2 RF driver) also need a stub
   for their TWI command interface that ACKs writes and returns stored values.

@@ -6,6 +6,38 @@
 #ifdef TestMode
 #include <stdint.h>
 
+// Simulated module set, chosen with build flags in env:dueTest (platformio.ini). Leaving a flag out
+// gives the default below; a flag given with no value (-DSimESI) means 1.
+//   SimRFdriver      0 or 1, RF driver at board A 0x50
+//   SimDCbias        0, 1 or 2 DC bias boards, A 0x52 (ch 1-8) and B 0x52 (ch 9-16)
+//   SimESI           0 or 1, ESI at board A 0x54
+//   SimQUAD          0 = none, 1 or 3 = RF QUAD Rev 1 or Rev 3 at board B 0x50 (STSIMQREV changes it)
+//   SimName          default MIPS name, a quoted string, e.g. -DSimName=\"MIPS-SIM\"
+#ifndef SimRFdriver
+#define SimRFdriver 1
+#endif
+#ifndef SimDCbias
+#define SimDCbias 2
+#endif
+#ifndef SimESI
+#define SimESI 1
+#endif
+#ifndef SimQUAD
+#define SimQUAD 0
+#endif
+#if (SimRFdriver < 0) || (SimRFdriver > 1)
+#error "SimRFdriver must be 0 or 1"
+#endif
+#if (SimDCbias < 0) || (SimDCbias > 2)
+#error "SimDCbias must be 0, 1 or 2"
+#endif
+#if (SimESI < 0) || (SimESI > 1)
+#error "SimESI must be 0 or 1"
+#endif
+#if (SimQUAD != 0) && (SimQUAD != 1) && (SimQUAD != 3)
+#error "SimQUAD must be 0, 1 or 3"
+#endif
+
 // Simulated module EEPROMs. Return the same codes as the real functions: 0 = OK, 2 = no device
 // at that board and address (the TWI NACK code).
 int  SimReadEEPROM(void *dst, uint16_t dadr, uint16_t address, uint16_t count);
@@ -35,6 +67,13 @@ void GetSimDI(void);                         // GTSIMDI, returns input,Hz,jitter
 extern int SimRPTinput;
 void SetSimRPTfreq(char *freq);              // SRPTF,Hz: simulate the RPT input at Hz, 0 stops
 void GetSimRPTfreq(void);                    // GRPTF, returns the RPT input's simulated Hz
+
+// RF QUAD model. Level in Vp-p for a drive level (%) and frequency (Hz), with a resonance at
+// SIM_QUAD_F0 for auto tune (RFAAT) to find; SWR is lowest at the resonance.
+float SimQUADlevel(float drive, int freq);
+float SimQUADswr(int freq);
+void  SetSimQUADrev(int rev);                // STSIMQREV,1|3: swap the simulated QUAD for a Rev 1 or Rev 3 module
+void  GetSimQUADrev(void);                   // GTSIMQREV, returns the QUAD revision, 0 if there is no QUAD
 
 // TSIM command: lists the simulated modules
 void ReportSimModules(void);

@@ -88,6 +88,7 @@
 #include "AtomicBlock.h"
 #include "DCbias.h"
 #include "ADCdrv.h"
+#include "TestSim.h"
 
 #define Filter 0.05
 
@@ -112,6 +113,9 @@ void SetUpdateFlag(void);
 void UpdateLowRangeMenu(void);
 void RFA_loop(void);
 static void RFArev3Readbacks(int brd);
+#ifdef TestMode
+static void RFAsimMonitor(int brd);
+#endif
 void AddMainMenuEntry(MenuEntry *me);
 // Calibration read functions (defined later in RFamp.cpp)
 void RFdrvCalPrep(void);
@@ -1345,7 +1349,14 @@ void RFA_loop(void)
       RFAstates[brd]->SetPoint += 1.0; // Force an update
     }
     // Read the ADC and update all values
+    #ifdef TestMode
+    // Simulated module, see TestSim.cpp: the ADC returns zeros in TestMode, so the monitor values
+    // are modelled instead and the conversion below is skipped
+    RFAsimMonitor(brd);
+    if(false)
+    #else
     if(AD7998(RFAarray[brd]->ADCadr, ADCvals)==0)
+    #endif
     {
       val = Counts2Value(ADCvals[RFAadcDCV],&RFAarray[brd]->ADCchans[RFAadcDCV]);
       RFAstates[brd]->DCV = Filter * val + (1-Filter) * RFAstates[brd]->DCV;
@@ -2464,12 +2475,72 @@ void setQuadATR(int module)
 // clears RBok and keeps the last values; the get commands NAK while RBok is false.
 #define RFArbFILTER 0.5
 
+#ifdef TestMode
+// Simulated module monitor values, called by RFA_loop in place of the AD7998 read, see TestSim.cpp.
+// Open loop: the RF level is the drive level through the tank resonance. Closed loop: the level
+// follows the setpoint, up to what 100% drive gives at this frequency. The values are filtered the
+// same way as the real readbacks, including the -1 preset auto tune uses to restart the filter.
+static void RFAsimMonitor(int brd)
+{
+  float vpp = 0, drive = 0;
+
+  if(RFAarray[brd]->Enabled)
+  {
+    float maxv = SimQUADlevel(100.0, RFAarray[brd]->Freq);
+    if(RFAarray[brd]->Mode) drive = RFAarray[brd]->Drive;
+    else drive = (maxv > 0) ? 100.0 * fmin(RFAarray[brd]->SetPoint, maxv) / maxv : 0;
+    vpp = SimQUADlevel(drive, RFAarray[brd]->Freq);
+  }
+  float p = vpp * (1.0 + SimNoise(0.002)) + fabs(SimNoise(0.5));
+  float n = vpp * (1.0 + SimNoise(0.002)) + fabs(SimNoise(0.5));
+  if(RFAstates[brd]->RFVPpp == -1) RFAstates[brd]->RFVPpp = p;
+  else RFAstates[brd]->RFVPpp = Filter * p + (1-Filter) * RFAstates[brd]->RFVPpp;
+  if(RFAstates[brd]->RFVNpp == -1) RFAstates[brd]->RFVNpp = n;
+  else RFAstates[brd]->RFVNpp = Filter * n + (1-Filter) * RFAstates[brd]->RFVNpp;
+  // 24 V supply, 1 W idle when enabled plus 60 W at 4000 Vp-p, rising with the square of the level
+  float rfp = RFAarray[brd]->Enabled ? 48.0 * (vpp / 4000.0) * (vpp / 4000.0) : 0;   // RF out, 80% efficient
+  float pwr = RFAarray[brd]->Enabled ? 1.0 + rfp / 0.8 : 0;
+  pwr *= 1.0 + SimNoise(0.005);
+  RFAstates[brd]->DCV = Filter * (24.0 + SimNoise(0.05)) + (1-Filter) * RFAstates[brd]->DCV;
+  RFAstates[brd]->DCI = Filter * (pwr / 24.0) + (1-Filter) * RFAstates[brd]->DCI;
+  RFAstates[brd]->Temp = Filter * (30.0 + 0.3 * pwr) + (1-Filter) * RFAstates[brd]->Temp;
+  RFAstates[brd]->DCpower = RFAstates[brd]->DCV * RFAstates[brd]->DCI;
+  // RF output into a 50 ohm load: RFV * RFI is the forward power, the SWR sets the reflected power
+  // (rfp has no noise added, so it can never go below zero and give sqrt a NaN that the filters would keep)
+  RFAstates[brd]->RFV = Filter * sqrt(rfp * 50.0) + (1-Filter) * RFAstates[brd]->RFV;
+  RFAstates[brd]->RFI = Filter * sqrt(rfp / 50.0) + (1-Filter) * RFAstates[brd]->RFI;
+  float swr = RFAarray[brd]->Enabled ? SimQUADswr(RFAarray[brd]->Freq) : 0;
+  RFAstates[brd]->SWR = Filter * swr + (1-Filter) * RFAstates[brd]->SWR;
+  float T = (swr > 1.0) ? (swr - 1.0) / (swr + 1.0) : 0;
+  RFAstates[brd]->RFpowerFWD = RFAstates[brd]->RFV * RFAstates[brd]->RFI;
+  RFAstates[brd]->RFpowerREF = RFAstates[brd]->RFpowerFWD * T * T;
+}
+#endif
+
 static void RFArev3Readbacks(int brd)
 {
   uint16_t vals[4];
   float    v[4];
 
   if(RFAarray[brd]->Rev != 3) return;
+  #ifdef TestMode
+  // Simulated module, see TestSim.cpp. The poles follow the 18 bit DAC settings (RFAupdatePoles),
+  // limited to the HV supplies, which are +/-600 V while the DC bias supply is on (SDCPWR,ON).
+  {
+    bool  hvOn = (digitalRead(PWR_ON) == LOW);
+    float hv   = hvOn ? 600.0 : 0.0;
+    float bias = RFAarray[brd]->PoleBias;
+    float rdc  = ResolvingDCenable ? RFAarray[brd]->ResolvingDC : 0;
+    if(!RFAarray[brd]->Enabled) bias = rdc = 0;
+    float p1 = constrain(rdc + bias, -hv, hv);
+    float p2 = constrain(-rdc + bias, -hv, hv);
+    v[DCmonP1]  = p1 + SimNoise(0.2);
+    v[DCmonP2]  = p2 + SimNoise(0.2);
+    v[DCmonHVP] =  hv + SimNoise(0.5);
+    v[DCmonHVN] = -hv + SimNoise(0.5);
+    (void)vals;
+  }
+  #else
   SelectBoard(RFAarray[brd]->rbBoard);
   int stat = AD7994(RFAarray[brd]->rbADDR, vals);
   SelectBoard(brd);
@@ -2479,6 +2550,7 @@ static void RFArev3Readbacks(int brd)
     return;
   }
   for(int i = 0; i < 4; i++) v[i] = Counts2Value(vals[RFAarray[brd]->ADCresDCCtrl[i].Chan & 3], &RFAarray[brd]->ADCresDCCtrl[i]);
+  #endif
   if(!RFAstates[brd]->RBok)
   {
     // First good read, no history to filter against
