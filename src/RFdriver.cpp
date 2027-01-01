@@ -90,8 +90,10 @@ extern int  encValue;
 // 20 MHz crystal directly through the output divider, Fout = 20 MHz / D, D = 51 to 127. Only those
 // fixed frequencies exist (about 2 kHz apart at 200 kHz, 8 kHz at 390 kHz); a setting is moved to
 // one of them (RFlowFreqQuantize). At and above RFpllMinFreq nothing changes. Auto tune keeps its
-// range (TuneMinFreq), retune is refused below it. Model 2 RF drivers keep MinFreq, they set their
-// own clock. See the TODO "RF driver clock" notes.
+// range (TuneMinFreq), retune is refused below it. Model 2 RF drivers set their own clock: they need
+// RFdriver firmware built with the same option (version 1.6l or later with "l"); MIPS sends the
+// setting and reads back the frequency the board made, so a board without the option (which refuses
+// below 400 kHz) just keeps its old frequency. See the TODO "RF driver clock" notes.
 #ifdef RFdrvLowFreq
 #define RFrefFreq     20000000     // The crystal, as SetRef in RFdriver_init
 #define RFpllMinFreq  400000       // Below this the crystal clock is used
@@ -1172,10 +1174,6 @@ void RFdriver_loop(void)
       RFdriverDialogEntriesPage1[2].Max = RFCD.MaxDrive;
       ActiveDialog->Changed = false;
     }
-    #ifdef RFdrvLowFreq
-    // Model 2 RF drivers set their own clock and keep the normal range
-    RFdriverDialogEntriesPage1[1].Min = RFdriverModel2[SelectedRFBoard] ? MinFreq : RFlowMinFreq;
-    #endif
   }
   // Call the processing loop based on models in system
   for(int brd=0;brd<MAXRF;brd++)
@@ -1354,8 +1352,8 @@ void RFfreq(int channel, int freq)
   if (!IsChannelValid(channel)) return;
   // If freq value is invalid send NAK and exit
   #ifdef RFdrvLowFreq
-  // Model 2 RF drivers set their own clock and keep the normal range
-  if ((freq < (RFdriverModel2[BoardFromSelectedChannel(channel - 1)] ? MinFreq : RFlowMinFreq)) || (freq > MaxFreq)) BADARG;
+  // Model 2 boards without the option refuse it, MIPS then reads back their old frequency
+  if ((freq < RFlowMinFreq) || (freq > MaxFreq)) BADARG;
   #else
   if ((freq < MinFreq) || (freq > MaxFreq)) BADARG;
   #endif

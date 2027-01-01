@@ -53,7 +53,8 @@ Reviewed 2027-01-01. Left as is on purpose: the 400 kHz to 5.1 MHz range works o
 - At 200 kHz also check the drive stage and transformer, the RF head inductance and the level detector filter ripple.
 - Compile option `RFdrvLowFreq` (env `dueUSBLowFreq`, version and file name get "l"), added 2027-01-01 for the older (model 1) RF drivers: 157480 Hz to 400 kHz from the crystal (20 MHz / D, D = 51 to 127), PLL unchanged at 400 kHz and up, auto tune range unchanged (TuneMinFreq), retune refused below 400 kHz. Off in the release build (identical apart from the build stamp). Tested on the bare Due with the simulated RF driver.
   - [ ] Bench test on a real model 1 RF driver: scope the clock at 157480, 200000, 250000, 392156, 400000 Hz and across the 400 kHz switch, RF gating below 400 kHz, power cycle with a saved frequency below 400 kHz
-  - [ ] Model 2 RF drivers: the same option in the RFdriver project (its own ClockGenerator.cpp and MinFreq 400000 in include/RFdriver.h), then MIPS lets model 2 channels go below 400 kHz
+  - Model 2 RF drivers (added 2027-01-01): the same option in the RFdriver project (env `adafruit_feather_m0_lowfreq`, version 1.6l, standard 1.6 build byte identical). MIPS with the option lets model 2 channels go below 400 kHz and reads back the board's frequency; a board without the option keeps its old frequency. Quantize logic host tested, same results as the MIPS version.
+  - [ ] Bench test a model 2 RF driver with 1.6l: as the model 1 test, plus setting from MIPS (front panel knob and SRFFRQ) and the readback, and retune refused below 400 kHz over TWI
   - [ ] Settings live in the RF driver's EEPROM: a board saved below 400 kHz and moved to a MIPS without the option runs the PLL out of spec at that frequency (the standard firmware does not range check restored values). Consider clamping restored values in the standard build
   - [ ] Manual: document the option (which systems have it, fixed steps below 400 kHz, retune limit)
 
