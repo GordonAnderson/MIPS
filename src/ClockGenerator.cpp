@@ -256,6 +256,54 @@ int SetPLL3freq(int8_t adr, int Freq, int8_t brd)
   return (0);
 }
 
+#ifdef RFdrvLowFreq
+// Low frequency support for the older (model 1) RF drivers, RFdrvLowFreq builds only.
+// Below about 787 kHz the PLL has to run under its 100 MHz minimum (the output divider is 7 bits,
+// 100 MHz / 127), and below 400 kHz that no longer works reliably. So below 400 kHz the outputs take
+// the reference (20 MHz crystal) directly through the 7 bit divider: Fout = Ref / Div, in spec.
+// The clock source select is Clk*_FS[2:0]: FS[0] is bit 7 of the clock's divider register, FS[2:1]
+// are in register 0x0E (ClkABCD_FS: A bits 1:0, B 3:2, C 5:4, D 7:6). 000 = reference,
+// 100 = PLL2 (clocks A and C, RF channel 1), 110 = PLL3 (clocks B and D, RF channel 2).
+#define CY_FS_PLL2_MASK   0b00110011     // ClkA_FS[2:1] and ClkC_FS[2:1]
+#define CY_FS_PLL2_VAL    0b00100010     // 10 on A and C, with FS[0] = 0 gives 100, PLL2
+#define CY_FS_PLL3_MASK   0b11001100     // ClkB_FS[2:1] and ClkD_FS[2:1]
+#define CY_FS_PLL3_VAL    0b11001100     // 11 on B and D, with FS[0] = 0 gives 110, PLL3
+
+// Points pll's clocks (2 = A and C, 3 = B and D) back at the PLL in the register image, as CY_Init
+// sets them. Only the image: SetPLL2freq / SetPLL3freq write it to the device.
+void UsePLLclock(int pll, int8_t brd)
+{
+  if(pll == 2) CYregs[brd].ClkABCD_FS = (CYregs[brd].ClkABCD_FS & ~CY_FS_PLL2_MASK) | CY_FS_PLL2_VAL;
+  else         CYregs[brd].ClkABCD_FS = (CYregs[brd].ClkABCD_FS & ~CY_FS_PLL3_MASK) | CY_FS_PLL3_VAL;
+}
+
+// Sets pll's clocks (2 = A and C, 3 = B and D) to the reference divided by Div (1 to 127) and
+// disables that PLL, which no output then uses. FS[0] (bit 7 of the divider registers) is cleared.
+// SetPLL2enable / SetPLL3enable (RF gating) restore the divider registers from the image, so gating
+// keeps working. Returns 0, or the TWI error.
+int SetRefClock(int8_t adr, int pll, int Div, int8_t brd)
+{
+  Div &= 0x7F;
+  if(pll == 2)
+  {
+    CYregs[brd].ClkABCD_FS &= ~CY_FS_PLL2_MASK;
+    CYregs[brd].ClkA_Div_DS0 = CYregs[brd].ClkA_Div_DS1 = CYregs[brd].ClkC_Div = Div;
+    CYregs[brd].PLL2_Misc &= ~0x40;
+  }
+  else
+  {
+    CYregs[brd].ClkABCD_FS &= ~CY_FS_PLL3_MASK;
+    CYregs[brd].ClkB_Div_DS0 = CYregs[brd].ClkB_Div_DS1 = CYregs[brd].ClkD_Div = Div;
+    CYregs[brd].PLL3_Misc &= ~0x40;
+  }
+  CYregs[brd].RegAdd = 0x08;
+  Wire.beginTransmission(adr);
+  byte *bvals = (byte *)&CYregs[brd];
+  for (int i = 0; i < (int)sizeof(CY22393_regs); i++) Wire.write(bvals[i]);
+  return Wire.endTransmission();
+}
+#endif
+
 // This function sets the clock frequeancy for the FAIMS rev 2 controller.
 // Clock is set to 20 times the Freq value passed and the divers are set as follows
 // Output B = Fundemental, div by 120

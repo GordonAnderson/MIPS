@@ -39,5 +39,9 @@ void SetPLL3enable(int8_t adr, bool state, int8_t brd = 0);
 int  SetPLL3freq(int8_t adr, int Freq, int8_t brd = 0);
 int  FAIMSclockSet(int8_t adr, int Freq);
 void FAIMSphase(int harmonic, int phase);
+#ifdef RFdrvLowFreq
+void UsePLLclock(int pll, int8_t brd = 0);
+int  SetRefClock(int8_t adr, int pll, int Div, int8_t brd = 0);
+#endif
 
 #endif /* CLOCKGENERATOR_H_ */

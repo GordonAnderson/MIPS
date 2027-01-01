@@ -82,6 +82,24 @@ extern int  encValue;
 // PLL is not stable below 250,000Hz
 #define MinFreq    400000
 #define MaxFreq    5100000
+#define TuneMinFreq 400000     // Auto tune and retune never go below this, in any build
+
+// RFdrvLowFreq (compile option, off by default): the older (model 1) RF drivers can be set from
+// 400 kHz down to about 157 kHz. The CY22393's PLL cannot run that low (its minimum is about
+// 100 MHz and the output divider is at most 127), so below RFpllMinFreq the channel's clocks take the
+// 20 MHz crystal directly through the output divider, Fout = 20 MHz / D, D = 51 to 127. Only those
+// fixed frequencies exist (about 2 kHz apart at 200 kHz, 8 kHz at 390 kHz); a setting is moved to
+// one of them (RFlowFreqQuantize). At and above RFpllMinFreq nothing changes. Auto tune keeps its
+// range (TuneMinFreq), retune is refused below it. Model 2 RF drivers keep MinFreq, they set their
+// own clock. See the TODO "RF driver clock" notes.
+#ifdef RFdrvLowFreq
+#define RFrefFreq     20000000     // The crystal, as SetRef in RFdriver_init
+#define RFpllMinFreq  400000       // Below this the crystal clock is used
+#define RFlowMinFreq  (RFrefFreq / 127)
+#define RFadjMinFreq  RFlowMinFreq
+#else
+#define RFadjMinFreq  MinFreq
+#endif
 
 extern bool NormalStartup;
 extern Menu MainMenu;
@@ -171,7 +189,7 @@ float gatedDrive[4] = {0,0,0,0};
 
 DialogBoxEntry RFdriverDialogEntriesPage1[] = {
   {" RF channel", 0, 1, D_INT, 1, 2, 1, 21, false, "%2d", &Channel, NULL, SelectChannel},
-  {" Freq, Hz"  , 0, 2, D_INT, MinFreq, MaxFreq, 1000, 16, false, "%7d", &RFCD.Freq, NULL, NULL},
+  {" Freq, Hz"  , 0, 2, D_INT, RFadjMinFreq, MaxFreq, 1000, 16, false, "%7d", &RFCD.Freq, NULL, NULL},
   {" Drive %"   , 0, 3, D_FLOAT, 0, 100, 0.1, 18, false, "%5.1f", &RFCD.DriveLevel, NULL, NULL},
   {" Vout Vpp"  , 0, 3, D_OFF, 0, 5000, 1, 18, false, "%5.0f", &RFCD.Setpoint, NULL, NULL},
   {" RF+ Vpp"   , 0, 5, D_FLOAT, 0, 1000, 0.1, 18, true, "%5.0f", &RFpVpp, NULL, NULL},
@@ -246,6 +264,14 @@ void RFart(void)
   if(RFCD.RFmode != RF_MANUAL) return;
   int brd = BoardFromSelectedChannel(SelectedRFChan);
   if(brd == -1) return;
+  #ifdef RFdrvLowFreq
+  // Retune steps 1 kHz at a time and ends clamped to TuneMinFreq, it cannot work below it
+  if(RFDDarray[brd]->RFCD[SelectedRFChan & 1].Freq < TuneMinFreq)
+  {
+    DisplayMessage("Retune needs 400kHz+", 2000);
+    return;
+  }
+  #endif
   if(RFdriverModel2[brd])
   {
     // Send command to RF driver to auto retune and pop up the tune box and set tuning flag
@@ -478,6 +504,45 @@ void ProcessRFdrive(void)
 // The board parameter (0 or 1) defines the board select parameter where this card was found.
 // Up to two boards are supported. Board A, or 0, is always called first.
 // If only one board is installed it can be board 0 or 1.
+#ifdef RFdrvLowFreq
+// The frequency the low frequency mode produces for a setting of freq, the channel's clock being at
+// last (-1 if not set yet). At or above RFpllMinFreq the PLL is used and freq is kept, div = 0.
+// Below it only 20 MHz / D exists: the nearest D, but at least one step from last in the direction
+// of the change, so the front panel knob (1 kHz a click) moves every click instead of sticking on
+// one divider. D = 50 is 400 kHz, which goes back to the PLL.
+static int RFlowFreqQuantize(int freq, int last, int *div)
+{
+  *div = 0;
+  if(freq >= RFpllMinFreq) return freq;
+  int d = (RFrefFreq + freq / 2) / freq;
+  if((last > 0) && (freq != last))
+  {
+    int dl = (RFrefFreq + last / 2) / last;          // last's divider, about 50 or less if on the PLL
+    if((freq < last) && (d <= dl)) d = dl + 1;
+    if((freq > last) && (d >= dl)) d = dl - 1;
+  }
+  if(d > 127) d = 127;
+  if(d <= RFrefFreq / RFpllMinFreq) return RFpllMinFreq;
+  *div = d;
+  return RFrefFreq / d;
+}
+
+// Sets the clock of channel ch (0 = PLL2, clocks A and C; 1 = PLL3, clocks B and D) of model 1 board
+// brd to its Freq setting, moving the setting to the frequency actually produced. last is the
+// frequency the clock was at, -1 if none. Returns 0, or the TWI error.
+static int RFsetClock(int brd, int ch, int last)
+{
+  int div;
+  RFdriverData *rfd = RFDDarray[brd];
+
+  rfd->RFCD[ch].Freq = RFlowFreqQuantize(rfd->RFCD[ch].Freq, last, &div);
+  if(div > 0) return SetRefClock(rfd->CLOCKadr, ch == 0 ? 2 : 3, div, brd);
+  UsePLLclock(ch == 0 ? 2 : 3, brd);
+  if(ch == 0) return SetPLL2freq(rfd->CLOCKadr, rfd->RFCD[0].Freq, brd);
+  return SetPLL3freq(rfd->CLOCKadr, rfd->RFCD[1].Freq, brd);
+}
+#endif
+
 void RFdriver_init(int8_t Board, int8_t addr)
 {
   DialogBox *sd;
@@ -536,8 +601,13 @@ void RFdriver_init(int8_t Board, int8_t addr)
     // Init the clock generator and set the frequencies
     SetRef(20000000);
     CY_Init(RFDD->CLOCKadr,Board);
+    #ifdef RFdrvLowFreq
+    RFsetClock(Board, 0, -1);
+    RFsetClock(Board, 1, -1);
+    #else
     SetPLL2freq(RFDD->CLOCKadr, RFDD->RFCD[0].Freq,Board);
     SetPLL3freq(RFDD->CLOCKadr, RFDD->RFCD[1].Freq,Board);
+    #endif
     // Setup the PWM outputs and set levels
     analogWriteResolution(12);
     SelectedRFBoard = Board;
@@ -712,7 +782,7 @@ void RFdriver_tune(void)
           if(TuneStep == MAXSTEP) NumDown = -MaxNumDown;
         }
         RFDDarray[TuneRFBoard]->RFCD[TuneRFChan & 1].Freq -= TuneStep;
-        if((NumDown >= MaxNumDown) || (RFDDarray[TuneRFBoard]->RFCD[TuneRFChan & 1].Freq < MinFreq))
+        if((NumDown >= MaxNumDown) || (RFDDarray[TuneRFBoard]->RFCD[TuneRFChan & 1].Freq < TuneMinFreq))
         {
           TuneState = TUNE_SCAN_UP;
           RFDDarray[TuneRFBoard]->RFCD[TuneRFChan & 1].Freq = Freq;
@@ -746,7 +816,7 @@ void RFdriver_tune(void)
           // Here we have found the peak for this step size, this
           // process repeats until step size is 1KHz
           Freq = FreqMax;
-          if(Freq < MinFreq) Freq = MinFreq;
+          if(Freq < TuneMinFreq) Freq = TuneMinFreq;
           if(Freq > MaxFreq) Freq = MaxFreq;
           RFDDarray[TuneRFBoard]->RFCD[TuneRFChan & 1].Freq = Freq;
           if(TuneStep == 1000)
@@ -870,14 +940,22 @@ void RFdriver_loop_model1(void)
         {
           //AtomicBlock< Atomic_RestoreState > a_Block;
           AcquireTWI();
+          #ifdef RFdrvLowFreq
+          for (j = 0; j < 5; j++) if (RFsetClock(SelectedRFBoard, 0, LastFreq[SelectedRFBoard][0]) == 0) break;
+          #else
           for (j = 0; j < 5; j++) if (SetPLL2freq(RFDD->CLOCKadr, RFDD->RFCD[i & 1].Freq, SelectedRFBoard) == 0) break;      
+          #endif
           ReleaseTWI();  
         }
         else
         {
           //AtomicBlock< Atomic_RestoreState > a_Block;
           AcquireTWI();
+          #ifdef RFdrvLowFreq
+          for (j = 0; j < 5; j++) if (RFsetClock(SelectedRFBoard, 1, LastFreq[SelectedRFBoard][1]) == 0) break;
+          #else
           for (j = 0; j < 5; j++) if (SetPLL3freq(RFDD->CLOCKadr, RFDD->RFCD[i & 1].Freq, SelectedRFBoard) == 0) break;   
+          #endif
           ReleaseTWI();               
         }
         LastFreq[SelectedRFBoard][i & 1] = RFDD->RFCD[i & 1].Freq;
@@ -1094,6 +1172,10 @@ void RFdriver_loop(void)
       RFdriverDialogEntriesPage1[2].Max = RFCD.MaxDrive;
       ActiveDialog->Changed = false;
     }
+    #ifdef RFdrvLowFreq
+    // Model 2 RF drivers set their own clock and keep the normal range
+    RFdriverDialogEntriesPage1[1].Min = RFdriverModel2[SelectedRFBoard] ? MinFreq : RFlowMinFreq;
+    #endif
   }
   // Call the processing loop based on models in system
   for(int brd=0;brd<MAXRF;brd++)
@@ -1271,7 +1353,12 @@ void RFfreq(int channel, int freq)
 {
   if (!IsChannelValid(channel)) return;
   // If freq value is invalid send NAK and exit
+  #ifdef RFdrvLowFreq
+  // Model 2 RF drivers set their own clock and keep the normal range
+  if ((freq < (RFdriverModel2[BoardFromSelectedChannel(channel - 1)] ? MinFreq : RFlowMinFreq)) || (freq > MaxFreq)) BADARG;
+  #else
   if ((freq < MinFreq) || (freq > MaxFreq)) BADARG;
+  #endif
   // If here ACK the command and set the frequency
   SendACK;
   RFDDarray[BoardFromSelectedChannel(channel - 1)]->RFCD[(channel - 1) & 1].Freq = freq;
@@ -1468,6 +1555,10 @@ void RFautoRetune(int channel)
     SendNAK;
     return;    
   }
+  #ifdef RFdrvLowFreq
+  // Retune steps 1 kHz at a time and ends clamped to TuneMinFreq, it cannot work below it
+  if(RFDDarray[i]->RFCD[(channel - 1) & 1].Freq < TuneMinFreq) BADARG;
+  #endif
   // Set the tune flag and exit
   SendACK;
   if(RFdriverModel2[i])

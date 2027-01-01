@@ -21,14 +21,17 @@ FLAGS = [
 TEST_FLAGS = ("TestMode", "TestFilament", "TestTwave")
 
 
-def test_build(env, variants_content):
+def flag_defined(env, variants_content, name):
     flags = " ".join(str(x) for x in env.Flatten([env.get("BUILD_FLAGS", []), env.get("CPPDEFINES", [])]))
-    for name in TEST_FLAGS:
-        if re.search(r'^\s*#define\s+' + name + r'\b', variants_content, re.M):
-            return True
-        if re.search(r'(-D\s*|\b)' + name + r'\b', flags):
-            return True
+    if re.search(r'^\s*#define\s+' + name + r'\b', variants_content, re.M):
+        return True
+    if re.search(r'(-D\s*|\b)' + name + r'\b', flags):
+        return True
     return False
+
+
+def test_build(env, variants_content):
+    return any(flag_defined(env, variants_content, name) for name in TEST_FLAGS)
 
 
 def rename_firmware(source, target, env):
@@ -58,6 +61,9 @@ def rename_firmware(source, target, env):
         for name, letter in FLAGS:
             if re.search(r'#define\s+' + name + r'\s+true\b', content):
                 suffix += letter
+        # RF driver low frequency option (RFdriver.cpp), "l" (MIPS.cpp RFdrvLowFreqv)
+        if flag_defined(env, content, "RFdrvLowFreq"):
+            suffix += "l"
         if test_build(env, content):
             suffix += "t"
     except Exception as e:

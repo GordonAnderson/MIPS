@@ -41,6 +41,22 @@
 - [ ] ESI.cpp: replace magic calibration constants (e.g. `1.53`, `19600.0`, `1.3728`, `166.04`, `0.4`) with named constants documenting where they came from
 - [ ] ESI.cpp: simplify the `esi`/`esich`/`esidata` state bookkeeping (a global working copy synced by hand across `ESI_loop`, `SaveESIsettings`, `RestoreESIsettings`, `UpdateESIdialog`), the root cause of bugs like the old `Size` copy-paste
 
+## RF driver clock (CY22393, ClockGenerator.cpp), notes for the next hardware rev
+Reviewed 2027-01-01. Left as is on purpose: the 400 kHz to 5.1 MHz range works on hundreds of fielded systems. The plan is to replace the PLL on the next RF driver rev.
+- The output is PLL / divider, with a 7 bit divider (1 to 127, datasheet p.8). The PLL range is not stated directly in datasheet rev *I, but the CY22394's undivided PLL output is specified at 100 to 400 MHz and CyClocksRT works to that range, so the lowest in-spec output is 100 MHz / 127, about 787 kHz. Everything below about 790 kHz already runs the PLL out of spec.
+- FindPQ (20 MHz crystal) gives: 1 MHz PLL 107 MHz, 800 kHz 85.6 MHz, 400 kHz 42.8 MHz (less than half the minimum), 200 kHz 21.4 MHz. Trouble below 400 kHz is consistent with this.
+- [ ] FindPQ takes the first near-exact answer starting from the smallest divider, so it always picks the lowest PLL frequency. Searching from divider 127 down would put 787 kHz and up in spec (800 kHz at 101.6 MHz instead of 85.6 MHz).
+- [ ] Loop filter (LF) is chosen from the P register value, but datasheet Table 4 is in PT (= 2(P+3)+P0, about twice P), so LF is usually too low (5.1 MHz: PT 1071 needs LF 4, the code sets 1). FAIMSclockSet forces LF = 1.
+- [ ] FindPQ can return PT below the Table 4 minimum of 16 (2 MHz: PT 14).
+- Below 400 kHz: even at divider 127 the PLL would be at 25.4 MHz for 200 kHz, 4x out of spec. In spec alternative without a hardware change: take the output from the 20 MHz reference (Clk*_FS = 000) through the divider, 20 MHz / D, 157 kHz minimum, fixed steps (about 2 kHz at 200 kHz, 8 kHz at 400 kHz).
+- Next rev options: replace the CY22393 with a DDS, or add a /2 or /4 after the clock output.
+- At 200 kHz also check the drive stage and transformer, the RF head inductance and the level detector filter ripple.
+- Compile option `RFdrvLowFreq` (env `dueUSBLowFreq`, version and file name get "l"), added 2027-01-01 for the older (model 1) RF drivers: 157480 Hz to 400 kHz from the crystal (20 MHz / D, D = 51 to 127), PLL unchanged at 400 kHz and up, auto tune range unchanged (TuneMinFreq), retune refused below 400 kHz. Off in the release build (identical apart from the build stamp). Tested on the bare Due with the simulated RF driver.
+  - [ ] Bench test on a real model 1 RF driver: scope the clock at 157480, 200000, 250000, 392156, 400000 Hz and across the 400 kHz switch, RF gating below 400 kHz, power cycle with a saved frequency below 400 kHz
+  - [ ] Model 2 RF drivers: the same option in the RFdriver project (its own ClockGenerator.cpp and MinFreq 400000 in include/RFdriver.h), then MIPS lets model 2 channels go below 400 kHz
+  - [ ] Settings live in the RF driver's EEPROM: a board saved below 400 kHz and moved to a MIPS without the option runs the PLL out of spec at that frequency (the standard firmware does not range check restored values). Consider clamping restored values in the standard build
+  - [ ] Manual: document the option (which systems have it, fixed steps below 400 kHz, retune limit)
+
 ## Structural/maintenance
 - [ ] Decide whether to add a MIPS.h, and add and track it if so
 - [ ] Remove dead and commented-out code: old experiments (e.g. in WiFi_init, ethernet.cpp), ESI.cpp leftovers (the `memcpy` comment in `RestoreESIsettings`, the rev 4.1/4.2 debug override comments in `ESI_loop`)

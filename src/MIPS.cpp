@@ -199,7 +199,14 @@ uint32_t BrightTime = 0;
 #define TestModev ""
 #endif
 
-const char Version[] PROGMEM = "Version 1.270" DCBswitchCodev DCBanalogv DCBcurrentv FAIMSFBvf FAIMSvf HOFAIMSvf HVPSv DMSDMSMBv HVPSinterfacev TestModev ",Dec 27,2026-dev";
+// Builds with the RF driver low frequency option (RFdrvLowFreq, RFdriver.cpp) append l
+#ifdef RFdrvLowFreq
+#define RFdrvLowFreqv "l"
+#else
+#define RFdrvLowFreqv ""
+#endif
+
+const char Version[] PROGMEM = "Version 1.270" DCBswitchCodev DCBanalogv DCBcurrentv FAIMSFBvf FAIMSvf HOFAIMSvf HVPSv DMSDMSMBv HVPSinterfacev RFdrvLowFreqv TestModev ",Dec 27,2026-dev";
 
 // ThreadController that will control all threads
 ThreadController control = ThreadController(); 
